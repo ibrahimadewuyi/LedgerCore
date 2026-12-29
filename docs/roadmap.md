@@ -17,8 +17,8 @@ INV, OD and scenario IDs (C-1, D-3 and so on) are the spec's own.
 
 | # | Feature | Main thing to learn | Decide first | Done when | Status |
 |---|---|---|---|---|---|
-| 0 | `repo-foundation`: git, npm workspace, Compose, CI skeleton | What CI must prove | OD-02, OD-11 | Compose is healthy; CI is green with one real test | Not started |
-| 1 | `db-baseline`: 14 tables, checks, triggers, roles, seed | Which layer enforces which rule; deferred triggers | OD-03, OD-04, OD-10 | Migration applies to an empty database; every constraint, trigger and grant has a negative test | Not started |
+| 0 | `repo-foundation`: git, npm workspace, Compose, role provisioning, CI skeleton | What CI must prove | Decided: OD-02 (ADR-012), OD-11 (ADR-013) | Compose is healthy; CI is green with the role isolation test from ADR-011 | Designing |
+| 1 | `db-baseline`: 14 tables, checks, triggers, grants, seed | Which layer enforces which rule; deferred triggers | OD-03, OD-04, OD-10 | Migration applies to an empty database; every constraint, trigger and grant has a negative test | Not started |
 | 2 | `api-skeleton`: config, Prisma, request id, errors, health, `AuditModule` | Audit in the same transaction, or a separate one for denials | – | API runs as `ledgercore_api`; readiness fails without PostgreSQL | Not started |
 
 ### B. Identity and accounts
@@ -98,8 +98,9 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 | Phase | Gap |
 |---|---|
 | 1 | `db/01_schema.sql`, called the tested reference, is not in the repo or the document. Rebuild it from the Prisma schema and constraint lists, then re-run the 31 database rejection and accounting checks (Table 46, rows 1-31). If the original file turns up, use it instead. |
-| 1 | `CREATE ROLE` is in the migration SQL, but roles belong to the whole cluster. `prisma migrate dev` replays migrations in a shadow database, where it would fail because the roles exist. Create roles in a separate bootstrap step. |
-| 1 | The spec needs a separate owner role but does not script it. Its CI example migrates as superuser, which would hide missing privileges. |
+| 1 | `CREATE ROLE` is in the migration SQL, but roles belong to the whole cluster. `prisma migrate dev` replays migrations in a shadow database, where it would fail because the roles exist. **Resolved by ADR-011:** roles are provisioned outside migrations, in phase 0. |
+| 1 | The spec needs a separate owner role but does not script it. Its CI example migrates as superuser, which would hide missing privileges. **Resolved by ADR-011:** phase 0 provisions `ledgercore_owner`, and migrations run as that role. |
+| 0 | The Compose file mounts `/var/lib/postgresql/data`. The `postgres:18.7` image keeps its data in `/var/lib/postgresql/18/docker` and declares its volume at `/var/lib/postgresql`. Mount that path instead. |
 | 6 | Compose sets `lock_timeout=3s`, but the retry list has only 40001 and 40P01. A long queue on a hot account can raise 55P03, which has no defined response. |
 | 14 | Batches are said to survive a restart, but the uploaded file is stored nowhere. A crash halfway through ingestion cannot resume without another upload. |
 
