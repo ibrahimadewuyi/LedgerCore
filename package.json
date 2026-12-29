@@ -13,7 +13,7 @@
     "pretypecheck": "npm run db:generate",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run db:generate",
-    "test": "jest",
+    "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js",
     "infra:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
     "db:provision": "node --env-file-if-exists=.env db/provision/cli.mts provision",
