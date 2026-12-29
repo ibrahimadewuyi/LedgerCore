@@ -104,6 +104,14 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 | 6 | Compose sets `lock_timeout=3s`, but the retry list has only 40001 and 40P01. A long queue on a hot account can raise 55P03, which has no defined response. |
 | 14 | Batches are said to survive a restart, but the uploaded file is stored nowhere. A crash halfway through ingestion cannot resume without another upload. |
 
+## Revisit later
+
+| Phase | Item |
+|---|---|
+| 2 | `npm audit` findings, once Prisma's client is a runtime dependency |
+| 2 | Whether the API checks its own role and settings at start-up |
+| 18 | Provisioning needs a superuser, which many managed PostgreSQL services do not offer |
+
 ## Before phase 0
 
 - **Git:** the folder is not a repository and has no `origin`. The push hook blocks `main`, so the repository owner makes the first push of `main`.

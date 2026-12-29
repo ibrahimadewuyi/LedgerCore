@@ -18,7 +18,7 @@ The specification creates roles inside the baseline migration. Roles belong to t
 6. The first CI test connects as `ledgercore_api` to a real PostgreSQL and checks that:
    - the role is not a superuser, cannot create roles or databases, and is not a member of the owner role;
    - on a probe table with only `SELECT` granted, `SELECT` succeeds and `INSERT` fails with exactly `42501`.
-7. Provisioning stops on any mismatch in an existing role and changes nothing. Correcting a role (Apply) and rotating a password are separate, deliberate operations, and Apply never changes a password.
+7. Provisioning stops on any mismatch and changes nothing. It checks role attributes, memberships, stored settings, database ownership and default privileges. Correcting a role (Apply) and rotating a password are separate, deliberate operations, and Apply never changes a password.
 
 ## Alternatives
 

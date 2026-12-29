@@ -47,8 +47,8 @@ There are no application tables. The script manages roles, memberships, database
 
 | Operation | When | Behaviour |
 |---|---|---|
-| **Provision** (default) | Every setup, CI run and release | Creates missing roles with their first password; checks existing roles; on any mismatch, lists every difference, changes nothing and fails |
-| **Apply** | Run by a person after reading the differences | Corrects attributes and memberships to match the script. Never changes a password |
+| **Provision** (default) | Every setup, CI run and release | Creates missing roles with their first password; checks everything listed below; on any mismatch, lists every difference, changes nothing and fails |
+| **Apply** | Run by a person after reading the differences | Corrects what Provision checks. Never changes a password |
 | **Rotate password** | Run by a person for one named role | Changes only that password, with statement logging off for that session |
 
 Rules:
@@ -56,7 +56,22 @@ Rules:
 1. Provision and Apply each run in one transaction, so a failure leaves no partial change. `CREATE DATABASE` cannot run in a transaction, so the database must already exist: Compose and the CI service create it.
 2. Memberships are checked as well as attributes. Membership of `ledgercore_owner` would give the API the owner's power without changing any attribute.
 3. The environment must be set explicitly. If it is missing, the script stops. Only `development` gives `ledgercore_owner` the `CREATEDB` attribute.
-4. Provision never compares or changes the password of an existing role.
+4. Provision never compares or changes the password of an existing role. It asks for a first password only when it is about to create that login role.
+
+What Provision checks (extended after the first build, approved 29 December 2026):
+
+| Checked | Expected |
+|---|---|
+| Attributes and memberships of the three roles | As defined in the script |
+| Stored settings that reach these roles: per role, per database, and for all roles | None |
+| Owner of the `ledgercore` database | `ledgercore_owner` |
+| Default privileges of the three roles | Only the removal of `PUBLIC` execute on functions; no default grants |
+
+- **Why settings matter:** on 18.7, `ALTER ROLE ... SET session_replication_role = 'replica'` stopped ordinary triggers and deferred constraint triggers from firing for a role that was still not a superuser. An attribute check cannot see this.
+- **First run:** the database owner and default privileges are set only in the run that creates `ledgercore_owner`. After that they are checked, never silently reset.
+- **Settings for all roles** (`ALTER ROLE ALL SET`) can affect other projects on the server. Apply reports them and fails; an administrator removes them by hand.
+
+Accepted limits: the script needs a superuser, which many managed PostgreSQL services do not offer (revisit in phase 18). Development tools have known `npm audit` findings (revisit in phase 2).
 
 Known limit: a wrong attribute is found only when the script runs. Phase 2 should consider having the API check its own role at start-up.
 
@@ -66,7 +81,7 @@ Known limit: a wrong attribute is found only when the script runs. Phase 2 shoul
 |---|---|
 | `infra/docker-compose.yml` | PostgreSQL 18.7 and Redis, bound to localhost, volume at `/var/lib/postgresql` |
 | `db/provision/` | One command with `provision`, `apply` and `rotate-password` |
-| `db/test/` | Tests T1 to T12 |
+| `db/test/` | Tests T1 to T16 |
 | `package.json`, `package-lock.json`, `.nvmrc` | Workspace, exact pins, Node version |
 | `.env.example` | Variable names with no real values |
 | `.github/workflows/ci.yml` | The CI sequence below |
@@ -147,6 +162,10 @@ Why the isolation level matters, observed on 18.7. A balance changes from 100 to
 | T10 | Owner creates a function | API role cannot execute it (`42501`) |
 | T11 | Rotate a password with a recognisable value | New one works, old one fails, value absent from server logs |
 | T12 | Recreate the PostgreSQL container | Data survives |
+| T13 | A setting is stored for the API role, for the database, or for all roles, then Provision | Fails and names the setting, changes nothing. Apply removes the first two and refuses the third |
+| T14 | The database owner is changed, then Provision | Fails, owner unchanged; Apply corrects it |
+| T15 | A default privilege grants access, or the function baseline is missing, then Provision | Fails and names it; Apply corrects it |
+| T16 | Provision without first passwords | Succeeds when the roles exist; fails naming the variable, with nothing created, when a login role is missing |
 
 Tests that alter roles use their own temporary PostgreSQL server, because roles are shared across a whole server.
 
