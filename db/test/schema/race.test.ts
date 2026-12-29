@@ -1,7 +1,7 @@
-// B11. Both transactions are held open at a known point, so the order never depends on timing.
+// B11. Each step waits for a known point in the other transaction, so the order never depends on timing.
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../support/database';
-import { balanceOf, createUser, fund, openAccount } from '../support/ledger';
+import { balanceOf, createUser, fund, inTransaction, openAccount } from '../support/ledger';
 import { refusal } from '../support/server';
 
 describeWithDatabase('deposit against closing the account', (db) => {
@@ -68,6 +68,25 @@ describeWithDatabase('deposit against closing the account', (db) => {
     const error = await race(closer, close, depositor, deposit);
     expect(error).toMatchObject({ code: '23514', message: `account ${account} is CLOSED` });
     expect([await statusOf(), await balanceOf(admin, account)]).toEqual(['CLOSED', 0n]);
+  });
+
+  // Here nothing waits: the deposit commits after the closer's first read. At REPEATABLE READ the closer
+  // still sees the old, empty balance, and only FOR UPDATE in accounts_guard notices that it changed.
+  test.each([
+    ['READ COMMITTED', '23514'],
+    ['REPEATABLE READ', '40001'],
+    ['SERIALIZABLE', '40001'],
+  ])('B11: at %s, a close is refused with %s when a deposit commits after its first read', async (isolation, code) => {
+    await closer.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+    expect(await balanceOf(closer, account)).toBe(0n); // takes the snapshot
+    await inTransaction(depositor, async () => {
+      await depositor.query(`SET TRANSACTION ISOLATION LEVEL ${isolation}`);
+      await deposit();
+    });
+    const error = await refusal(close().then(() => closer.query('COMMIT')));
+    expect(error).toMatchObject({ code });
+    await closer.query('ROLLBACK');
+    expect([await statusOf(), await balanceOf(admin, account)]).toEqual(['ACTIVE', 1_000_000n]);
   });
 
   test('B11: no closed account holds money', async () => {
