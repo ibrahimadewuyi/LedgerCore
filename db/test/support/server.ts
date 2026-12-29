@@ -177,12 +177,16 @@ export class TestServer {
     if (result.code !== 0) throw new Error(`migrate deploy failed: ${result.stdout}${result.stderr}`);
   }
 
-  /** The schema as the container's own pg_dump prints it. A fixed key keeps the output repeatable. */
-  dumpSchema(database = 'ledgercore'): Promise<string> {
-    return this.compose(
+  /**
+   * The schema as the container's own pg_dump prints it. A fixed key keeps the output repeatable. The two
+   * version comments are left out, because a rebuilt image changes them without any schema change.
+   */
+  async dumpSchema(database = 'ledgercore'): Promise<string> {
+    const dump = await this.compose(
       'exec', '-T', 'postgres',
       'pg_dump', '--schema-only', '--restrict-key=ledgercore', `--username=${ADMIN}`, database,
     );
+    return dump.replace(/^-- Dumped (?:from database|by pg_dump) version .*\n/gm, '');
   }
 
   cli(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
