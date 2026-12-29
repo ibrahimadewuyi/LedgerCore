@@ -19,7 +19,8 @@
     "db:provision": "node --env-file-if-exists=.env db/provision/cli.mts provision",
     "db:apply": "node --env-file-if-exists=.env db/provision/cli.mts apply",
     "db:rotate-password": "node --env-file-if-exists=.env db/provision/cli.mts rotate-password",
-    "db:generate": "prisma generate --no-hints"
+    "db:generate": "prisma generate --no-hints",
+    "db:migrate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js migrate deploy"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
