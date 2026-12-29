@@ -4,6 +4,25 @@ const server = new TestServer();
 beforeAll(() => server.start());
 afterAll(() => server.destroy());
 
+test('T16: a missing first password is named and nothing is created', async () => {
+  const admin = await server.connect();
+  const before = await roleState(admin);
+  const unset = { LEDGERCORE_OWNER_PASSWORD: undefined, LEDGERCORE_API_PASSWORD: '' };
+
+  const neither = await server.cli(['provision'], unset);
+  expect(neither.code).toBe(3);
+  expect(neither.stderr).toContain('LEDGERCORE_OWNER_PASSWORD is not set');
+  expect(neither.stderr).toContain('LEDGERCORE_API_PASSWORD is not set');
+
+  const onlyOwner = await server.cli(['provision'], { LEDGERCORE_API_PASSWORD: undefined });
+  expect(onlyOwner.code).toBe(3);
+  expect(onlyOwner.stderr).not.toContain('LEDGERCORE_OWNER_PASSWORD');
+  expect(onlyOwner.stderr).toContain('LEDGERCORE_API_PASSWORD is not set');
+
+  expect(before.roles).toEqual([]);
+  expect(await roleState(admin)).toEqual(before);
+});
+
 test('T8: two overlapping Provision runs on a server with no roles both succeed', async () => {
   const admin = await server.connect();
   expect((await roleState(admin)).roles).toEqual([]);
@@ -38,4 +57,25 @@ test('T8: two overlapping Provision runs on a server with no roles both succeed'
   const creators = results.filter((result) => result.stdout.includes('created ledgercore_api'));
   expect(creators).toHaveLength(1);
   expect((await roleState(admin)).roles).toHaveLength(3);
+});
+
+test('T16: first passwords are not needed unless a login role is missing', async () => {
+  const admin = await server.connect();
+  const unset = { LEDGERCORE_OWNER_PASSWORD: undefined, LEDGERCORE_API_PASSWORD: undefined };
+  await server.cliOk(['provision'], unset);
+
+  // ledgercore_recon has no login, so creating it needs no password either.
+  await admin.query('DROP ROLE ledgercore_recon');
+  const recreated = await server.cliOk(['provision'], unset);
+  expect(recreated.stdout).toContain('created ledgercore_recon');
+
+  await admin.query('DROP ROLE ledgercore_api');
+  const refused = await server.cli(['provision'], unset);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain('LEDGERCORE_API_PASSWORD is not set');
+  expect(refused.stderr).not.toContain('LEDGERCORE_OWNER_PASSWORD');
+  expect((await roleState(admin)).roles).toHaveLength(2);
+
+  await server.cliOk(['provision'], { LEDGERCORE_OWNER_PASSWORD: undefined });
+  await server.connect('ledgercore_api');
 });

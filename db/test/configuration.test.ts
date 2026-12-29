@@ -37,10 +37,8 @@ test.each([
   ['LEDGERCORE_ENV', ''],
   ['LEDGERCORE_ENV', 'staging'],
   ['POSTGRES_SUPERUSER_PASSWORD', undefined],
-  ['LEDGERCORE_API_PASSWORD', ''],
 ])('T9: %s=%s fails without connecting and names the variable', async (name, value) => {
   for (const args of [['provision'], ['apply'], ['rotate-password', 'ledgercore_api']]) {
-    if (name === 'LEDGERCORE_API_PASSWORD' && args[0] !== 'provision') continue;
     const result = await runCli(args, { ...env, [name]: value });
     expect(result.code).toBe(2);
     expect(result.stderr).toContain(name);

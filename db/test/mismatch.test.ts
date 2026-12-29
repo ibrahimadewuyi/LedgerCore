@@ -1,4 +1,5 @@
 import type { Client } from 'pg';
+import { expectApplyCorrects, expectRefusal } from './support/expectations';
 import { roleState, sqlstate, TestServer } from './support/server';
 
 const server = new TestServer();
@@ -11,38 +12,18 @@ beforeAll(async () => {
 });
 afterAll(() => server.destroy());
 
-/** Provision must fail, print every expected line and leave the roles as they were. */
-async function expectRefusal(lines: string[]) {
-  const before = await roleState(admin);
-  const result = await server.cli(['provision']);
-  expect(result.code).toBe(3); // psql stopped on an SQL error, not a connection failure
-  for (const line of lines) expect(result.stderr).toContain(line);
-  expect(result.stderr.match(/^ {2}- /gm)).toHaveLength(lines.length);
-  expect(await roleState(admin)).toEqual(before);
-}
-
-/** Apply must restore the definition without touching any password. */
-async function expectApplyCorrects() {
-  const hashes = `SELECT rolname, rolpassword FROM pg_authid WHERE rolname LIKE 'ledgercore%' ORDER BY 1`;
-  const before = (await admin.query(hashes)).rows;
-  await server.cliOk(['apply']);
-  expect((await admin.query(hashes)).rows).toEqual(before);
-  await server.cliOk(['provision']);
-  await server.connect('ledgercore_api');
-}
-
 test('T5, T7: Provision refuses a superuser API role; Apply corrects it', async () => {
   await admin.query('ALTER ROLE ledgercore_api SUPERUSER');
-  await expectRefusal(['ledgercore_api: SUPERUSER is true, expected false']);
-  await expectApplyCorrects();
+  await expectRefusal(server, admin, ['ledgercore_api: SUPERUSER is true, expected false']);
+  await expectApplyCorrects(server, admin);
   const { rows } = await admin.query(`SELECT rolsuper FROM pg_roles WHERE rolname = 'ledgercore_api'`);
   expect(rows).toEqual([{ rolsuper: false }]);
 });
 
 test('T6, T7: Provision refuses an API role that is a member of the owner; Apply corrects it', async () => {
   await admin.query('GRANT ledgercore_owner TO ledgercore_api');
-  await expectRefusal(['ledgercore_api is a member of ledgercore_owner']);
-  await expectApplyCorrects();
+  await expectRefusal(server, admin, ['ledgercore_api is a member of ledgercore_owner']);
+  await expectApplyCorrects(server, admin);
   const api = await server.connect('ledgercore_api');
   expect(await sqlstate(api.query('SET ROLE ledgercore_owner'))).toBe('42501');
 });
@@ -58,7 +39,7 @@ test('T5, T6, T7: every difference is listed at once, in both directions, and co
     GRANT ledgercore_owner TO granter WITH ADMIN OPTION;
     GRANT ledgercore_owner TO outsider GRANTED BY granter;
     GRANT pg_read_all_data TO ledgercore_recon`);
-  await expectRefusal([
+  await expectRefusal(server, admin, [
     'ledgercore_owner: CREATEDB is true, expected false',
     'ledgercore_api: CREATEROLE is true, expected false',
     'ledgercore_api: REPLICATION is true, expected false',
@@ -71,7 +52,7 @@ test('T5, T6, T7: every difference is listed at once, in both directions, and co
     'outsider is a member of ledgercore_owner (granted by granter)',
     'ledgercore_recon is a member of pg_read_all_data',
   ]);
-  await expectApplyCorrects();
+  await expectApplyCorrects(server, admin);
   expect((await roleState(admin)).memberships).toEqual([]);
 });
 

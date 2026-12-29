@@ -149,7 +149,11 @@ export async function roleState(admin: Client) {
     `SELECT defaclrole::regrole::text AS role, defaclnamespace, defaclobjtype, defaclacl::text
      FROM pg_default_acl ORDER BY 1, 2, 3`,
   );
+  const settings = await admin.query<Record<string, unknown>>(
+    'SELECT * FROM pg_db_role_setting ORDER BY setdatabase, setrole',
+  );
   return {
+    settings: settings.rows,
     roles: roles.rows,
     memberships: memberships.rows,
     database: database.rows,

@@ -36,6 +36,10 @@ test('T11: rotation replaces the password and never logs or prints it', async ()
   expect(failed.code).toBe(3);
   expect(failed.stderr).toContain('role "ledgercore_api" does not exist');
 
+  // A first password that is set must not leak because the other one is missing.
+  const refused = await server.cli(['provision'], { LEDGERCORE_API_PASSWORD: undefined });
+  expect(refused.code).toBe(3);
+
   await server.cliOk(['provision']);
   const hashes = `SELECT rolname, rolpassword FROM pg_authid WHERE rolname <> 'ledgercore_api' ORDER BY 1`;
   const others = (await admin.query(hashes)).rows;
@@ -54,7 +58,7 @@ test('T11: rotation replaces the password and never logs or prints it', async ()
   expect(log.includes(`SELECT 'control-statement'`)).toBe(true);
   expect(/STATEMENT: .*control-error/.test(log)).toBe(true);
 
-  const output = [failed, succeeded].map((result) => result.stdout + result.stderr).join('');
+  const output = [failed, refused, succeeded].map((result) => result.stdout + result.stderr).join('');
   const secrets = [rotated, server.passwords.ledgercore_owner, server.passwords.ledgercore_api];
   // Compare booleans, so a failure does not print the secrets or the whole log.
   expect(secrets.map((secret) => log.includes(secret))).toEqual([false, false, false]);
