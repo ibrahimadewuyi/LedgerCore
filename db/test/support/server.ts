@@ -3,9 +3,11 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { Client } from 'pg';
+import { Client, type DatabaseError } from 'pg';
 
-const ROOT = join(__dirname, '../../..');
+// npm runs every script from the repository root. __dirname would not exist when Node runs this file
+// directly, as db:snapshot does.
+export const ROOT = process.cwd();
 const ADMIN = 'test_admin';
 
 export interface Result {
@@ -35,44 +37,73 @@ export function runCli(args: string[], env: NodeJS.ProcessEnv): Promise<Result> 
 export function cleanEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([name]) => !/^(LEDGERCORE_|POSTGRES_|REDIS_|PROVISION_|COMPOSE_|PG)/.test(name),
+      ([name]) => !/^(LEDGERCORE_|MIGRATION_|POSTGRES_|REDIS_|PROVISION_|COMPOSE_|PG)/.test(name),
     ),
   );
 }
 
-/** Resolves to the SQLSTATE of a statement or connection that must be refused. */
-export async function sqlstate(attempt: Promise<unknown>): Promise<string | undefined> {
+/** Resolves to the error of a statement or connection that must be refused. */
+export async function refusal(attempt: Promise<unknown>): Promise<Partial<DatabaseError>> {
   try {
     await attempt;
   } catch (error) {
-    return (error as { code?: string }).code;
+    return error as Partial<DatabaseError>;
   }
   throw new Error('expected PostgreSQL to refuse this, but it succeeded');
 }
 
+export async function sqlstate(attempt: Promise<unknown>): Promise<string | undefined> {
+  return (await refusal(attempt)).code;
+}
+
+/** What another process needs to use a server that is already running. */
+export interface RunningServer {
+  project: string;
+  passwords: Record<string, string>;
+  port: number;
+}
+
 export class TestServer {
-  readonly project = `lc-test-${randomBytes(6).toString('hex')}`;
-  readonly passwords: Record<string, string> = {
-    [ADMIN]: randomBytes(16).toString('hex'),
-    ledgercore_owner: randomBytes(16).toString('hex'),
-    ledgercore_api: randomBytes(16).toString('hex'),
-  };
-  readonly env: NodeJS.ProcessEnv = {
-    ...cleanEnv(),
-    POSTGRES_SUPERUSER: ADMIN,
-    POSTGRES_SUPERUSER_PASSWORD: this.passwords[ADMIN],
-    POSTGRES_HOST_PORT: '0', // any free port
-    REDIS_HOST_PORT: '0',
-    REDIS_PASSWORD: randomBytes(16).toString('hex'),
-    LEDGERCORE_ENV: 'ci',
-    LEDGERCORE_OWNER_PASSWORD: this.passwords.ledgercore_owner,
-    LEDGERCORE_API_PASSWORD: this.passwords.ledgercore_api,
-    PROVISION_DOCKER_NETWORK: `${this.project}_default`,
-    PROVISION_HOST: 'postgres',
-    PROVISION_PORT: '5432',
-  };
+  readonly project: string;
+  readonly passwords: Record<string, string>;
+  readonly env: NodeJS.ProcessEnv;
   private port: number | undefined;
   private readonly clients: Client[] = [];
+
+  /** Without an argument, a new server for start() to create. */
+  constructor(running?: RunningServer) {
+    this.project = running?.project ?? `lc-test-${randomBytes(6).toString('hex')}`;
+    this.port = running?.port;
+    this.passwords = running?.passwords ?? {
+      [ADMIN]: randomBytes(16).toString('hex'),
+      ledgercore_owner: randomBytes(16).toString('hex'),
+      ledgercore_api: randomBytes(16).toString('hex'),
+    };
+    this.env = {
+      ...cleanEnv(),
+      POSTGRES_SUPERUSER: ADMIN,
+      POSTGRES_SUPERUSER_PASSWORD: this.passwords[ADMIN],
+      POSTGRES_HOST_PORT: '0', // any free port
+      REDIS_HOST_PORT: '0',
+      REDIS_PASSWORD: randomBytes(16).toString('hex'),
+      LEDGERCORE_ENV: 'ci',
+      LEDGERCORE_OWNER_PASSWORD: this.passwords.ledgercore_owner,
+      LEDGERCORE_API_PASSWORD: this.passwords.ledgercore_api,
+      PROVISION_DOCKER_NETWORK: `${this.project}_default`,
+      PROVISION_HOST: 'postgres',
+      PROVISION_PORT: '5432',
+    };
+  }
+
+  running(): RunningServer {
+    return { project: this.project, passwords: this.passwords, port: this.assignedPort() };
+  }
+
+  private assignedPort(): number {
+    // pg replaces a missing or zero port with 5432, where an unrelated PostgreSQL may listen.
+    if (!this.port) throw new Error('this test server has no assigned port; is it started?');
+    return this.port;
+  }
 
   async compose(...args: string[]): Promise<string> {
     const file = join(ROOT, 'infra/docker-compose.yml');
@@ -90,26 +121,32 @@ export class TestServer {
     this.port = Number((await this.compose('port', 'postgres', '5432')).trim().split(':').pop());
   }
 
+  async disconnect(): Promise<void> {
+    await Promise.all(this.clients.splice(0).map((client) => client.end()));
+  }
+
   /** Removes the container but keeps its volume. */
   async stop(): Promise<void> {
-    await Promise.all(this.clients.splice(0).map((client) => client.end()));
+    await this.disconnect();
     this.port = undefined; // the next start gets a new one
     await this.compose('down');
   }
 
   async destroy(): Promise<void> {
-    await Promise.all(this.clients.splice(0).map((client) => client.end()));
+    await this.disconnect();
     await this.compose('down', '--volumes');
   }
 
   /** Connects from the host, where a password is always required. */
-  async connect(role = ADMIN, password = this.passwords[role]): Promise<Client> {
-    // pg replaces a missing or zero port with 5432, where an unrelated PostgreSQL may listen.
-    if (!this.port) throw new Error('this test server has no assigned port; is it started?');
+  async connect(
+    role = ADMIN,
+    password = this.passwords[role],
+    database = 'ledgercore',
+  ): Promise<Client> {
     const client = new Client({
       host: '127.0.0.1',
-      port: this.port,
-      database: 'ledgercore',
+      port: this.assignedPort(),
+      database,
       user: role,
       password,
     });
@@ -120,6 +157,32 @@ export class TestServer {
       throw new Error(`expected PostgreSQL 18.7, reached ${rows[0].server_version}`);
     }
     return client;
+  }
+
+  url(role: string, database = 'ledgercore'): string {
+    return `postgresql://${role}:${this.passwords[role]}@127.0.0.1:${this.assignedPort()}/${database}`;
+  }
+
+  /** Runs a Prisma command as ledgercore_owner, through the project's prisma.config.ts. */
+  prisma(args: string[], database = 'ledgercore'): Promise<Result> {
+    return run(process.execPath, [join(ROOT, 'node_modules/prisma/build/index.js'), ...args], {
+      ...this.env,
+      MIGRATION_DATABASE_URL: this.url('ledgercore_owner', database),
+      CHECKPOINT_DISABLE: '1', // no update check
+    });
+  }
+
+  async migrate(): Promise<void> {
+    const result = await this.prisma(['migrate', 'deploy']);
+    if (result.code !== 0) throw new Error(`migrate deploy failed: ${result.stdout}${result.stderr}`);
+  }
+
+  /** The schema as the container's own pg_dump prints it. A fixed key keeps the output repeatable. */
+  dumpSchema(database = 'ledgercore'): Promise<string> {
+    return this.compose(
+      'exec', '-T', 'postgres',
+      'pg_dump', '--schema-only', '--restrict-key=ledgercore', `--username=${ADMIN}`, database,
+    );
   }
 
   cli(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
