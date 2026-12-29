@@ -57,6 +57,8 @@ Closing checks the balance and changes the status. Posting checks the status and
 
 Raced on PostgreSQL 18.7 with a simplified schema, 29 December 2026. Without `FOR SHARE`, the account ended `CLOSED` holding ₦10,000. With it, the later of the two operations was refused in both orders.
 
+`FOR UPDATE` matters at `REPEATABLE READ`, which trusts an old snapshot. If a deposit commits after the closing transaction's first read, a plain read still shows an empty balance, and the account ended `CLOSED` holding the money. With `FOR UPDATE`, closing fails with `40001`. Found by testing on 29 December 2026.
+
 ### History cannot be wiped
 
 `TRUNCATE` does not fire row triggers, so each table that needs protection has a statement trigger that refuses it:
@@ -144,7 +146,7 @@ Provision the roles, then migrate as the owner, then test as the restricted role
 
 | Failure | Result |
 |---|---|
-| A statement fails | The file is rolled back. Prisma refuses further migrations until it is resolved |
+| A statement fails | The file is rolled back. Prisma refuses further migrations until it is resolved. It reports only that the transaction is aborted; the original error is in the PostgreSQL log |
 | Roles were not provisioned | The first `GRANT` fails and the file is rolled back |
 | Run as the wrong role | `ledgercore_api` cannot create objects, so it fails |
 | An applied file is edited later | Not allowed: corrections are new migrations. The snapshot shows the final result in review |
@@ -156,7 +158,7 @@ Each test file uses a fresh database.
 | ID | Case | Expected |
 |---|---|---|
 | B1 | Migrate an empty, provisioned database as the owner | Succeeds; 14 tables, 5 currencies, 5 clearing accounts |
-| B2 | Compare the schema with the snapshot | Identical. The test never writes the file |
+| B2 | Compare the schema with the snapshot | Identical. The two `Dumped ... version` comment lines are left out, because they change when the image is rebuilt. The test never writes the file |
 | B3 | Compare the Prisma model with the database | Only the known enum default lines |
 | B4 | The specification's checks 1 to 30 | The outcome it lists. Refusals have the exact SQLSTATE |
 | B5 | Break every other constraint and trigger | Refused with the exact SQLSTATE |
@@ -165,7 +167,7 @@ Each test file uses a fresh database.
 | B8 | Set `role`, a starting status or a posting time as `ledgercore_api` | `42501` |
 | B9 | Repeat the bad writes in a `replica` session | Every trigger still refuses |
 | B10 | Read each trigger's setting from the catalogue | All are `ENABLE ALWAYS` |
-| B11 | Race a deposit against closing the account, in both orders | The later one is refused; no closed account holds money |
+| B11 | Race a deposit against closing the account, in both orders. Also commit a deposit after the closing transaction's first read, at each isolation level | The later one is refused; no closed account holds money. After an earlier read: `23514` at `READ COMMITTED`, `40001` at the other two |
 | B12 | `TRUNCATE` each protected table as the owner | Refused |
 | B13 | Every migration file | Starts with `BEGIN` and ends with `COMMIT`, unless it states why not |
 | B14 | After every test file | Balances equal entries; debits equal credits |
