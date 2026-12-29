@@ -8,17 +8,25 @@
     "node": "22.23.2"
   },
   "scripts": {
+    "prelint": "npm run db:generate",
     "lint": "eslint .",
+    "pretypecheck": "npm run db:generate",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
+    "pretest": "npm run db:generate",
+    "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js",
     "infra:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
     "db:provision": "node --env-file-if-exists=.env db/provision/cli.mts provision",
     "db:apply": "node --env-file-if-exists=.env db/provision/cli.mts apply",
-    "db:rotate-password": "node --env-file-if-exists=.env db/provision/cli.mts rotate-password"
+    "db:rotate-password": "node --env-file-if-exists=.env db/provision/cli.mts rotate-password",
+    "db:generate": "prisma generate --no-hints",
+    "db:migrate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js migrate deploy",
+    "db:snapshot": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON db/snapshot.mts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@types/jest": "30.0.0",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
