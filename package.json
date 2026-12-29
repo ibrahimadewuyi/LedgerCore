@@ -8,17 +8,23 @@
     "node": "22.23.2"
   },
   "scripts": {
+    "prelint": "npm run db:generate",
     "lint": "eslint .",
+    "pretypecheck": "npm run db:generate",
     "typecheck": "tsc --noEmit",
+    "pretest": "npm run db:generate",
     "test": "jest",
     "infra:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
     "db:provision": "node --env-file-if-exists=.env db/provision/cli.mts provision",
     "db:apply": "node --env-file-if-exists=.env db/provision/cli.mts apply",
-    "db:rotate-password": "node --env-file-if-exists=.env db/provision/cli.mts rotate-password"
+    "db:rotate-password": "node --env-file-if-exists=.env db/provision/cli.mts rotate-password",
+    "db:generate": "prisma generate --no-hints"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@types/jest": "30.0.0",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
