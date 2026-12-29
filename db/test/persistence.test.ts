@@ -12,6 +12,7 @@ test('T12: data survives when the PostgreSQL container is recreated', async () =
 
   // Remove and create, not restart: only the named volume carries over.
   await server.stop();
+  await expect(server.connect()).rejects.toThrow('no assigned port');
   await server.start();
 
   expect(await containerId()).not.toBe(before);

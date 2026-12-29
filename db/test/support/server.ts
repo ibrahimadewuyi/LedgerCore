@@ -70,7 +70,7 @@ export class TestServer {
     PROVISION_HOST: 'postgres',
     PROVISION_PORT: '5432',
   };
-  private port = 0;
+  private port: number | undefined;
   private readonly clients: Client[] = [];
 
   async compose(...args: string[]): Promise<string> {
@@ -92,6 +92,7 @@ export class TestServer {
   /** Removes the container but keeps its volume. */
   async stop(): Promise<void> {
     await Promise.all(this.clients.splice(0).map((client) => client.end()));
+    this.port = undefined; // the next start gets a new one
     await this.compose('down');
   }
 
@@ -102,6 +103,8 @@ export class TestServer {
 
   /** Connects from the host, where a password is always required. */
   async connect(role = ADMIN, password = this.passwords[role]): Promise<Client> {
+    // pg replaces a missing or zero port with 5432, where an unrelated PostgreSQL may listen.
+    if (!this.port) throw new Error('this test server has no assigned port; is it started?');
     const client = new Client({
       host: '127.0.0.1',
       port: this.port,

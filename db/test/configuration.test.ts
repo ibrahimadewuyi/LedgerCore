@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanEnv, runCli } from './support/server';
+import { cleanEnv, runCli, TestServer } from './support/server';
 
 // The command reaches PostgreSQL only through docker, so a stand-in docker that records its
 // arguments proves whether a connection was attempted and what `ps` would show.
@@ -66,3 +66,7 @@ test.each([[['provision']], [['rotate-password', 'ledgercore_api']]])(
     expect(calls).not.toContain('secret-');
   },
 );
+
+test('a test server that is not started refuses to connect instead of trying port 5432', async () => {
+  await expect(new TestServer().connect()).rejects.toThrow('no assigned port');
+});
