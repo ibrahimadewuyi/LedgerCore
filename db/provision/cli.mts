@@ -19,6 +19,12 @@ function required(name: string): string {
   return value;
 }
 
+// Only the database knows whether a role must be created, so provision.sql reports a missing password.
+function optional(name: string): Record<string, string> {
+  const value = process.env[name];
+  return value ? { [name]: value } : {};
+}
+
 function environmentName(): string {
   const value = required('LEDGERCORE_ENV');
   if (!ENVIRONMENTS.includes(value)) {
@@ -33,8 +39,8 @@ function operationInput(operation: string | undefined, args: string[]): Record<s
   if (operation === 'provision' && args.length === 0) {
     return {
       LEDGERCORE_ENV,
-      LEDGERCORE_OWNER_PASSWORD: required('LEDGERCORE_OWNER_PASSWORD'),
-      LEDGERCORE_API_PASSWORD: required('LEDGERCORE_API_PASSWORD'),
+      ...optional('LEDGERCORE_OWNER_PASSWORD'),
+      ...optional('LEDGERCORE_API_PASSWORD'),
     };
   }
   if (operation === 'apply' && args.length === 0) return { LEDGERCORE_ENV };
