@@ -62,7 +62,8 @@ export class TestServer {
     POSTGRES_SUPERUSER: ADMIN,
     POSTGRES_SUPERUSER_PASSWORD: this.passwords[ADMIN],
     POSTGRES_HOST_PORT: '0', // any free port
-    REDIS_PASSWORD: 'unused',
+    REDIS_HOST_PORT: '0',
+    REDIS_PASSWORD: randomBytes(16).toString('hex'),
     LEDGERCORE_ENV: 'ci',
     LEDGERCORE_OWNER_PASSWORD: this.passwords.ledgercore_owner,
     LEDGERCORE_API_PASSWORD: this.passwords.ledgercore_api,

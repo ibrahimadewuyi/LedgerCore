@@ -21,7 +21,8 @@ For a laptop, set `LEDGERCORE_ENV=development`. Generate each password with
 PostgreSQL listens on `127.0.0.1:55432`, not 5432, because another PostgreSQL often uses that port.
 Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
 
-`npm run infra:down` stops both services and keeps the data.
+`npm run infra:down` stops both services. PostgreSQL keeps its data; Redis does not, because it stores
+nothing on disk.
 
 ## Checks
 
