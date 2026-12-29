@@ -13,10 +13,12 @@ npm ci
 cp .env.example .env      # then fill in every blank value
 npm run infra:up          # PostgreSQL 18.7 and Redis, healthy when this returns
 npm run db:provision      # creates the database roles
+npm run db:migrate        # creates the schema, as ledgercore_owner
 ```
 
 For a laptop, set `LEDGERCORE_ENV=development`. Generate each password with
-`openssl rand -hex 24`. `.env` is ignored by git.
+`openssl rand -hex 24`. Put the owner's password in `MIGRATION_DATABASE_URL` too. `.env` is ignored by
+git.
 
 PostgreSQL listens on `127.0.0.1:55432`, not 5432, because another PostgreSQL often uses that port.
 Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
@@ -32,9 +34,30 @@ npm run typecheck
 npm test
 ```
 
+Each of these first generates the Prisma client into `generated/`, which is not committed. Run the tests
+through `npm test`, not `npx jest`: the Prisma client needs a Node flag that the script sets.
+
 The tests need only Docker running. They start their own temporary PostgreSQL servers and do not
 touch the one from `infra:up`. If a test run is killed, its containers and volumes may remain; their
 names start with `lc-test-`.
+
+## Database schema
+
+`db/migrations` holds hand-written SQL, and `db/schema.prisma` is the model the API uses.
+
+| Command | What it does |
+|---|---|
+| `npm run db:migrate` | Applies new migrations with `prisma migrate deploy`, connected through `MIGRATION_DATABASE_URL` |
+| `npm run db:snapshot` | Rewrites `db/schema.snapshot.sql` from a temporary server. Run it after changing a migration and review the difference. Tests and CI only compare |
+
+- Do not use `prisma migrate dev`. It misreads the enum defaults and would drop them.
+- Start each migration file with `BEGIN;` and end it with `COMMIT;`. If a statement cannot run in a
+  transaction, give it its own file with a line that starts with `-- no-transaction:` and says why.
+- Never edit a migration that has been applied outside your laptop. Add a new one.
+- If a migration fails, nothing from its file is kept. Fix the file, run
+  `node --env-file=.env node_modules/prisma/build/index.js migrate resolve --rolled-back <name>` and
+  migrate again. Prisma reports only "current transaction is aborted"; the real error is in the server
+  log (`docker logs ledgercore-postgres-1`).
 
 ## Database roles
 

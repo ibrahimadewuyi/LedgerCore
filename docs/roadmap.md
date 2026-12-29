@@ -18,7 +18,7 @@ INV, OD and scenario IDs (C-1, D-3 and so on) are the spec's own.
 | # | Feature | Main thing to learn | Decide first | Done when | Status |
 |---|---|---|---|---|---|
 | 0 | `repo-foundation`: git, npm workspace, Compose, role provisioning, CI skeleton | What CI must prove | Decided: OD-02 (ADR-012), OD-11 (ADR-013) | Compose is healthy; CI is green with the role isolation test from ADR-011 | Done |
-| 1 | `db-baseline`: 14 tables, checks, triggers, grants, seed | Which layer enforces which rule; deferred triggers | Decided: OD-03 (ADR-014), OD-04 (ADR-015), OD-10 (ADR-016) | Migration applies to an empty database; every constraint, trigger and grant has a negative test | Designed |
+| 1 | `db-baseline`: 14 tables, checks, triggers, grants, seed | Which layer enforces which rule; deferred triggers | Decided: OD-03 (ADR-014), OD-04 (ADR-015), OD-10 (ADR-016) | Migration applies to an empty database; every constraint, trigger and grant has a negative test | Building |
 | 2 | `api-skeleton`: config, Prisma, request id, errors, health, `AuditModule` | Audit in the same transaction, or a separate one for denials | – | API runs as `ledgercore_api`; readiness fails without PostgreSQL | Not started |
 
 ### B. Identity and accounts
