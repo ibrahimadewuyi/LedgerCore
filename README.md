@@ -42,9 +42,14 @@ the administrator account from `.env`, which must be a superuser.
 
 | Command | What it does |
 |---|---|
-| `npm run db:provision` | Creates missing roles. If an existing role differs, lists every difference, changes nothing and fails. Safe to repeat |
+| `npm run db:provision` | Creates missing roles and checks everything else. On any difference, lists them all, changes nothing and fails. Safe to repeat |
 | `npm run db:apply` | Corrects those differences. Run it only after reading them. Never changes a password |
 | `npm run db:rotate-password -- <role>` | Changes the password of `ledgercore_owner` or `ledgercore_api` |
+
+Provision checks role attributes, memberships, stored settings (`ALTER ROLE ... SET`,
+`ALTER DATABASE ... SET`), the database owner and default privileges. Apply corrects all of them except
+settings stored for all roles (`ALTER ROLE ALL SET`). Those can affect other projects on the server, so
+it refuses and an administrator removes them by hand.
 
 Rotation reads the new password from the environment, so it stays out of your shell history:
 
@@ -54,5 +59,6 @@ npm run db:rotate-password -- ledgercore_api
 unset LEDGERCORE_NEW_PASSWORD
 ```
 
-Then store the new password in `.env`. The passwords there are applied only when a role is first
-created; Provision never changes the password of an existing role.
+Then store the new password in `.env`. Provision needs `LEDGERCORE_OWNER_PASSWORD` and
+`LEDGERCORE_API_PASSWORD` only when it creates those roles, and never changes the password of an
+existing role.
