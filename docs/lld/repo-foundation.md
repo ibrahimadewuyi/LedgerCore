@@ -65,7 +65,7 @@ What Provision checks (extended after the first build, approved 29 December 2026
 | Attributes and memberships of the three roles | As defined in the script |
 | Stored settings that reach these roles: per role, per database, and for all roles | None |
 | Owner of the `ledgercore` database | `ledgercore_owner` |
-| Default privileges of the three roles | Only the removal of `PUBLIC` execute on functions; no default grants |
+| Default privileges of the three roles | PostgreSQL's built-in defaults with only `PUBLIC` execute on functions removed; any other change is a difference |
 
 - **Why settings matter:** on 18.7, `ALTER ROLE ... SET session_replication_role = 'replica'` stopped ordinary triggers and deferred constraint triggers from firing for a role that was still not a superuser. An attribute check cannot see this.
 - **First run:** the database owner and default privileges are set only in the run that creates `ledgercore_owner`. After that they are checked, never silently reset.
@@ -139,7 +139,8 @@ Why the isolation level matters, observed on 18.7. A balance changes from 100 to
 
 | Failure | Result |
 |---|---|
-| Variable or environment name missing | Stops before connecting and names the variable |
+| Environment name or connection variable missing | Stops before connecting and names the variable |
+| First password missing while a login role must be created | Stops after connecting and names the variable; nothing is created |
 | Database missing or unreachable | Fails; tests fail, never skip |
 | Existing role differs from the script | Provision lists every difference, changes nothing and fails |
 | Crash before commit | Everything rolls back; run again |
