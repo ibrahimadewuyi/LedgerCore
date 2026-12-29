@@ -35,7 +35,7 @@ No financial invariant is involved yet. These are the properties later phases re
 | Local and CI use the same role definitions | One shared provisioning script, which also holds later changes such as enabling `ledgercore_recon` login |
 | Tests never pass without a database | An unreachable database fails the run; it never skips |
 | Versions do not drift | Exact pins and the lockfile |
-| A red check cannot be merged | A GitHub ruleset on `main`, available because the repository is public. **Not configured yet** |
+| A red check cannot be merged | A GitHub ruleset on `main` requires a pull request and a green `ci` check, with no bypass. Zero approvals are required, because there is one maintainer |
 
 ## 3. API
 
@@ -79,7 +79,7 @@ Known limit: a wrong attribute is found only when the script runs. Phase 2 shoul
 
 | Path | Responsibility |
 |---|---|
-| `infra/docker-compose.yml` | PostgreSQL 18.7 and Redis, bound to localhost, volume at `/var/lib/postgresql` |
+| `infra/docker-compose.yml` | PostgreSQL 18.7 and Redis, bound to localhost. PostgreSQL's volume is at `/var/lib/postgresql`; Redis keeps nothing on disk |
 | `db/provision/` | One command with `provision`, `apply` and `rotate-password` |
 | `db/test/` | Tests T1 to T16 |
 | `package.json`, `package-lock.json`, `.nvmrc` | Workspace, exact pins, Node version |
