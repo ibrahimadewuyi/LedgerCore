@@ -85,7 +85,8 @@ classDiagram
 ### Configuration
 
 - Read and validated once, at start-up. A missing or invalid value stops the API with the variable's name, never its value.
-- Required, with no defaults: `LEDGERCORE_ENV`, `API_PORT`, `API_DATABASE_URL`, `REDIS_URL`.
+- Required, with no defaults: `LEDGERCORE_ENV`, `API_HOST`, `API_PORT`, `API_DATABASE_URL`, `REDIS_URL`.
+- `API_HOST` is the address the API listens on. `.env.example` uses `127.0.0.1`, so a laptop's API is not reachable from its network. There is no default, because a container needs a different value.
 - The API never reads the owner's or administrator's variables.
 
 ### Packages
@@ -166,6 +167,8 @@ All use a real PostgreSQL, connected as `ledgercore_api`.
 | S14 | Own migration missing, unfinished or rolled back; a newer one present | Fails for the first three, passes for the last |
 | S15 | Read `logs` from `_prisma_migrations` as the API | `42501` |
 | S16 | A missing or invalid setting | Exits with the variable's name and no value |
+| S17 | Start with a wrong database password | The API starts, `live` passes, `ready` fails, and the log has `28P01` but not the password. Once the password is right, `ready` recovers without a restart |
+| S18 | Start with `API_HOST=127.0.0.1` | It listens on that address only |
 
 ## 10. Options rejected, and why
 
