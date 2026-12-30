@@ -9,7 +9,7 @@ If the API connected as `ledgercore_owner`, everything would work and the grants
 ## Decision
 
 - Every new connection must have `session_user` and `current_user` equal to `ledgercore_api`, and `session_replication_role` equal to `origin`.
-- At start-up, a wrong role or setting stops the API. An unreachable database does not: the API starts, stays unready and keeps trying.
+- At start-up, a wrong role or setting stops the API. An unreachable database or a wrong password does not: the API starts, stays unready and keeps trying.
 - While running, a bad connection is dropped and `ready` fails. The process does not exit, because requests on good connections are safe.
 - `ready` also requires the API's own migration to be among those applied. The API gets `SELECT` on three columns of `_prisma_migrations` for this.
 - `live` checks no dependencies. Redis being down is reported, but does not fail `ready`.

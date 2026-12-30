@@ -112,6 +112,7 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 | 11 | Posting times are transaction start times, so they can differ from commit order |
 | 13 | Grant `DELETE` on `idempotency_keys` with the cleanup job |
 | 14 | Write grants for `ledgercore_recon`, and the specification's check 31 |
+| 18 | How long shutdown waits between failing `ready` and closing the server, once the load balancer is known |
 | 18 | Provisioning needs a superuser, which many managed PostgreSQL services do not offer |
 
 ## Before phase 0

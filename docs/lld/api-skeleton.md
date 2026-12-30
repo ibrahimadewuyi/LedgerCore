@@ -38,7 +38,8 @@ The body holds only `status`, `database` and `redis`. The reason for a failure g
 |---|---|---|
 | Not enough money | `23514` and the quoted name `"account_balances_non_negative_check"` in the message | `422 INSUFFICIENT_FUNDS` |
 | Account frozen or closed | SQLSTATE `LC001` | `422 ACCOUNT_NOT_ACTIVE` |
-| Connection refused by our check, or PostgreSQL unreachable | Connection error | `503 SERVICE_UNAVAILABLE` |
+| Connection refused by our check, PostgreSQL unreachable, or no free connection within two seconds | Connection error | `503 SERVICE_UNAVAILABLE` |
+| Unknown route, or a malformed or oversized body | HTTP error | Its own status, such as `404`, `400` or `413` |
 | Anything else | No match | `500 INTERNAL_ERROR` |
 
 The body is `{ "code": "...", "message": "...", "requestId": "..." }`. It never contains database text.
@@ -130,6 +131,7 @@ sequenceDiagram
 | Failure | Result |
 |---|---|
 | PostgreSQL unreachable at start-up | The API starts, `ready` fails, and it keeps trying |
+| Wrong password at start-up | The same as unreachable: it can correct itself during a password rotation, and no connection opens |
 | Wrong role or setting at start-up | Logs what was wrong and exits |
 | Wrong role or setting on a later connection | That connection is dropped, an error is logged and `ready` fails. Good connections keep working |
 | The API's migration is missing or unfinished | `ready` fails |
@@ -138,7 +140,7 @@ sequenceDiagram
 | The refusal's audit insert fails | Same `422`; the full event is logged as an error |
 | Crash between the rollback and the refusal's insert | The refusal record is lost. Accepted: no money is involved |
 | Connection lost during `COMMIT` | The outcome is unknown, so the API returns `500` and does not record a refusal. Phase 7 makes repeating the request safe |
-| Shutdown | `ready` fails first, running requests finish, then connections close |
+| Shutdown | `ready` fails first, running requests finish, then connections close. There is no pause for a load balancer yet; phase 18 decides it |
 
 Logs never contain PostgreSQL's `detail` text, because it can include a row's values, such as a password hash. They keep the SQLSTATE, constraint name and request id.
 
