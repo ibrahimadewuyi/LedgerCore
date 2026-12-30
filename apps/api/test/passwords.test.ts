@@ -35,7 +35,10 @@ jest.unstable_mockModule('@node-rs/argon2', () => ({
 }));
 const { eventually, startApi } = await import('./support/api.ts');
 const { AuthClient, PASSWORD, TokenTable } = await import('./support/auth.ts');
-const { RUNNING_LIMIT, WAITING_LIMIT } = await import('../src/auth/password-hasher.ts');
+
+// The LLD's numbers, not the code's, so that changing the code fails here.
+const RUNNING_LIMIT = 4;
+const WAITING_LIMIT = 40;
 
 describeWithDatabase('password checks', (db) => {
   let admin: Client;

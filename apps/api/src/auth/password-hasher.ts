@@ -4,10 +4,10 @@ import { hash, parseOptions, verify } from '@node-rs/argon2';
 import { TooManyPasswordChecksError } from './auth-errors.ts';
 
 /** The algorithm is the package's default, Argon2id, and a CHECK on users refuses any other. */
-export const ARGON2_SETTINGS = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
+const ARGON2_SETTINGS = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 // Also the size of Node's thread pool, so other work there waits for at most one round of checks.
-export const RUNNING_LIMIT = 4;
-export const WAITING_LIMIT = 40;
+const RUNNING_LIMIT = 4;
+const WAITING_LIMIT = 40;
 
 @Injectable()
 export class PasswordHasher implements OnModuleInit {
