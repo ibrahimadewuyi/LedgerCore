@@ -79,17 +79,42 @@ export async function startApi(
   return new RunningApi(app, output);
 }
 
-/** Runs the compiled API as `npm run api:start` does, with only these variables of ours. */
+/**
+ * Runs the compiled API as `npm run api:start` does, with only these variables of ours.
+ *
+ * Its output comes through a pipe, so a line can arrive after the HTTP reply that followed it, and even after
+ * the process has exited. Wait for a line with `logged`; claim that something is absent only after `ended`.
+ */
 export function spawnApi(variables: Record<string, string | undefined>) {
   const child = spawn(process.execPath, [join(ROOT, 'apps/api/dist/apps/api/src/main.js')], {
     env: { ...cleanEnv(), ...variables },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  let output = '';
-  child.stdout.on('data', (chunk) => (output += String(chunk)));
-  child.stderr.on('data', (chunk) => (output += String(chunk)));
-  const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
-  return { child, exited, output: () => output, logs: () => parse(output) };
+  const text = { stdout: '', stderr: '' };
+  child.stdout.setEncoding('utf8').on('data', (chunk) => (text.stdout += String(chunk)));
+  child.stderr.setEncoding('utf8').on('data', (chunk) => (text.stderr += String(chunk)));
+  let closed: { code: number | null } | undefined;
+  child.on('close', (code) => (closed = { code })); // unlike "exit", this waits for the end of both streams
+
+  // While the process runs, the last line can be incomplete. Afterwards everything must be a log line.
+  const lines = (stream: string) => parse(closed ? stream : stream.slice(0, stream.lastIndexOf('\n') + 1));
+  const logs = (msg?: string) =>
+    [...lines(text.stdout), ...lines(text.stderr)].filter((line) => msg === undefined || line.msg === msg);
+  return {
+    child,
+    output: () => text.stdout + text.stderr,
+    logs,
+    /** Waits for this message, and returns every line that has it. */
+    async logged(msg: string): Promise<LogLine[]> {
+      await eventually(`"${msg}" is logged`, () => logs(msg).length > 0 || closed !== undefined);
+      return logs(msg);
+    },
+    /** Waits until the process has exited and all its output has arrived, and returns the exit code. */
+    async ended(): Promise<number | null> {
+      await eventually('the API exits', () => closed !== undefined);
+      return closed!.code;
+    },
+  };
 }
 
 /** Repeats until the condition holds, or fails after the deadline. */

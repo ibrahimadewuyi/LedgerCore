@@ -64,11 +64,12 @@ describeWithDatabase('starting and stopping the API', (db) => {
 
   test('it connects as ledgercore_api, becomes ready, and exits with 0 on SIGTERM', async () => {
     const api = await start();
-    await eventually('the API is listening', () => api.output().includes('the API is listening'));
+    const [listening] = await api.logged('the API is listening');
+    expect(listening).toMatchObject({ host: '127.0.0.1' });
     const response = await api.ready();
     expect([response.status, await response.json()]).toEqual([200, { status: 'ok', database: 'ok', redis: 'degraded' }]);
     api.child.kill('SIGTERM');
-    expect(await api.exited).toBe(0);
+    expect(await api.ended()).toBe(0);
     expect(api.logs().filter((line) => line.level === 'fatal')).toEqual([]);
   });
 
@@ -83,16 +84,15 @@ describeWithDatabase('starting and stopping the API', (db) => {
     expect(reachable).not.toEqual([]);
 
     const api = await start({ API_HOST: '127.0.0.1', API_PORT: String(port) });
-    await eventually('the API is listening', () => api.output().includes('the API is listening'));
+    const [listening] = await api.logged('the API is listening');
     expect(await accepts('127.0.0.1', port)).toBe(true);
     expect(await accepting(port)).toEqual([]);
-    expect(api.logs().find((line) => line.msg === 'the API is listening')).toMatchObject({ host: '127.0.0.1', port });
+    expect(listening).toMatchObject({ host: '127.0.0.1', port });
   });
 
   async function expectExit(change: Record<string, string | undefined>, problem: string) {
     const api = await start(change);
-    await eventually('the API exits', () => api.child.exitCode !== null);
-    expect(await api.exited).toBe(1);
+    expect(await api.ended()).toBe(1);
     expect(api.logs().filter((line) => line.level === 'fatal')).toEqual([
       expect.objectContaining({ error: expect.objectContaining({ message: problem }) as unknown }),
     ]);

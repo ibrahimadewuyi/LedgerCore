@@ -83,7 +83,7 @@ describe('outages', () => {
     const get = (path: string) => fetch(`http://127.0.0.1:${port}/health/${path}`);
     const admin = await server.connect();
     try {
-      await eventually('the API starts or exits', () => process.output().includes('is listening') || process.child.exitCode !== null);
+      expect(await process.logged('the API is listening')).toHaveLength(1);
       expect(process.child.exitCode).toBeNull();
       expect((await get('live')).status).toBe(200);
       const refused = await get('ready');
@@ -91,17 +91,20 @@ describe('outages', () => {
         503, { status: 'unavailable', database: 'unavailable', redis: 'degraded' },
       ]);
       for (const msg of ['started without a database connection', 'not ready: the database check failed']) {
-        expect(JSON.stringify(process.logs().filter((line) => line.msg === msg))).toContain('"sqlstate":"28P01"');
+        expect(JSON.stringify(await process.logged(msg))).toContain('"sqlstate":"28P01"');
       }
 
       await admin.query(`ALTER ROLE ledgercore_api PASSWORD '${wrong}'`);
       await eventually('ready recovers', async () => (await get('ready')).status === 200);
       expect(process.child.exitCode).toBeNull(); // the same process
+      // A normal stop, so the shutdown's own lines are checked too.
+      process.child.kill('SIGTERM');
+      expect(await process.ended()).toBe(0);
       expect(process.output()).not.toContain(wrong);
     } finally {
       await admin.query(`ALTER ROLE ledgercore_api PASSWORD '${password}'`);
       process.child.kill('SIGKILL');
-      await process.exited;
+      await process.ended();
     }
   });
 });
