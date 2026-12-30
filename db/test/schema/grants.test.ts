@@ -1,11 +1,12 @@
-// B6: the runtime roles have exactly the privileges in section 4 of the LLD, and using any other is refused.
+// B6: the runtime roles have exactly the privileges in section 4 of docs/lld/db-baseline.md and api-skeleton.md, and using any other is refused.
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../support/database';
 import { refusal } from '../support/server';
 
 type Role = 'ledgercore_api' | 'ledgercore_recon';
 interface Grants {
-  select?: true;
+  /** Every column, or only these. */
+  select?: true | string[];
   insert?: string[];
   update?: string[];
 }
@@ -54,6 +55,8 @@ const API: Record<string, Grants> = {
   },
   supported_currencies: { select: true },
   ledger_accounts: { select: true },
+  // S15: not `logs`, which holds error text (docs/lld/api-skeleton.md, section 4).
+  _prisma_migrations: { select: ['migration_name', 'finished_at', 'rolled_back_at'] },
 };
 const RECON: Record<string, Grants> = Object.fromEntries(
   [
@@ -114,7 +117,7 @@ describeWithDatabase('grants', (db) => {
         await outcome(`UPDATE ${table} SET ${name} = NULL WHERE false`),
       ];
       expected[name] = [
-        verdict(grants.select), verdict(grants.insert?.includes(name)), verdict(grants.update?.includes(name)),
+        verdict(grants.select === true || grants.select?.includes(name)), verdict(grants.insert?.includes(name)), verdict(grants.update?.includes(name)),
       ];
     }
     expect(actual).toEqual(expected);

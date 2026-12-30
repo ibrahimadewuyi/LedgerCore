@@ -214,7 +214,7 @@ BEGIN
   SELECT status INTO STRICT st FROM public.accounts WHERE id = la.account_id FOR SHARE;
   SELECT type INTO STRICT tx_type FROM public.ledger_transactions WHERE id = NEW.ledger_transaction_id;
   IF st = 'CLOSED' OR (st = 'FROZEN' AND tx_type <> 'REVERSAL') THEN
-    RAISE EXCEPTION 'account % is %', la.account_id, st USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'account % is %', la.account_id, st USING ERRCODE = 'LC001';
   END IF;
   delta := CASE WHEN NEW.direction = la.normal_balance THEN NEW.amount_minor ELSE -NEW.amount_minor END;
   UPDATE public.account_balances
@@ -1829,6 +1829,27 @@ REVOKE ALL ON FUNCTION public.trg_assert_from_child() FROM PUBLIC;
 --
 
 REVOKE ALL ON FUNCTION public.trg_assert_from_transaction() FROM PUBLIC;
+
+
+--
+-- Name: COLUMN _prisma_migrations.finished_at; Type: ACL; Schema: public; Owner: ledgercore_owner
+--
+
+GRANT SELECT(finished_at) ON TABLE public._prisma_migrations TO ledgercore_api;
+
+
+--
+-- Name: COLUMN _prisma_migrations.migration_name; Type: ACL; Schema: public; Owner: ledgercore_owner
+--
+
+GRANT SELECT(migration_name) ON TABLE public._prisma_migrations TO ledgercore_api;
+
+
+--
+-- Name: COLUMN _prisma_migrations.rolled_back_at; Type: ACL; Schema: public; Owner: ledgercore_owner
+--
+
+GRANT SELECT(rolled_back_at) ON TABLE public._prisma_migrations TO ledgercore_api;
 
 
 --
