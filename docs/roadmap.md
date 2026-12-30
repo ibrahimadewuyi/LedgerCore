@@ -25,7 +25,7 @@ INV, OD and scenario IDs (C-1, D-3 and so on) are the spec's own.
 
 | # | Feature | Main thing to learn | Decide first | Done when | Status |
 |---|---|---|---|---|---|
-| 3 | `auth`: register, login, refresh, logout | Refresh rotation as a concurrency problem | Decided: ADR-021, ADR-022, ADR-023 | D-5 passes, including two simultaneous refreshes | Designing |
+| 3 | `auth`: register, login, refresh, logout | Refresh rotation as a concurrency problem | Decided: ADR-021, ADR-022, ADR-023 | D-5 passes, including two simultaneous refreshes | Building |
 | 4 | `access-control`: roles, ownership, rate limits | 404 or 403; what happens when Redis is down | OD-12 | Role and ownership guards tested; limits have a fallback | Not started |
 | 5 | `accounts`: open, list, balance, freeze, close | Trigger provisioning; status changes racing with postings | – | Users see only their own accounts; closing a funded account is refused | Not started |
 
