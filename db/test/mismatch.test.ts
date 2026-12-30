@@ -56,10 +56,16 @@ test('T5, T6, T7: every difference is listed at once, in both directions, and co
   expect((await roleState(admin)).memberships).toEqual([]);
 });
 
-test('only development gives the owner CREATEDB', async () => {
-  const result = await server.cli(['provision'], { LEDGERCORE_ENV: 'development' });
-  expect(result.code).toBe(3);
-  expect(result.stderr).toContain('ledgercore_owner: CREATEDB is false, expected true');
-  const production = await server.cli(['provision'], { LEDGERCORE_ENV: 'production' });
-  expect(production.code).toBe(0);
+test.each(['development', 'ci', 'production'])('in %s the owner has no CREATEDB; Provision refuses it, Apply removes it', async (name) => {
+  const environment = { LEDGERCORE_ENV: name };
+  await server.cliOk(['provision'], environment);
+  await admin.query('ALTER ROLE ledgercore_owner CREATEDB');
+  const refused = await server.cli(['provision'], environment);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain('ledgercore_owner: CREATEDB is true, expected false');
+
+  await server.cliOk(['apply'], environment);
+  await server.cliOk(['provision'], environment);
+  const { rows } = await admin.query(`SELECT rolcreatedb FROM pg_roles WHERE rolname = 'ledgercore_owner'`);
+  expect(rows).toEqual([{ rolcreatedb: false }]);
 });

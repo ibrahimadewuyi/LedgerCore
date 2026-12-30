@@ -25,25 +25,24 @@ function optional(name: string): Record<string, string> {
   return value ? { [name]: value } : {};
 }
 
-function environmentName(): string {
+// Every environment gets the same roles. The name must still be given, so nobody runs this by accident.
+function requireEnvironment(): void {
   const value = required('LEDGERCORE_ENV');
   if (!ENVIRONMENTS.includes(value)) {
     fail(`LEDGERCORE_ENV must be one of ${ENVIRONMENTS.join(', ')}; got "${value}"`);
   }
-  return value;
 }
 
 // Values each SQL file reads with \getenv.
 function operationInput(operation: string | undefined, args: string[]): Record<string, string> {
-  const LEDGERCORE_ENV = environmentName();
+  requireEnvironment();
   if (operation === 'provision' && args.length === 0) {
     return {
-      LEDGERCORE_ENV,
       ...optional('LEDGERCORE_OWNER_PASSWORD'),
       ...optional('LEDGERCORE_API_PASSWORD'),
     };
   }
-  if (operation === 'apply' && args.length === 0) return { LEDGERCORE_ENV };
+  if (operation === 'apply' && args.length === 0) return {};
   if (operation === 'rotate-password' && args.length === 1 && ROTATABLE_ROLES.includes(args[0])) {
     return {
       ROTATE_ROLE: args[0],

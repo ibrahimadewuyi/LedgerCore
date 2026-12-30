@@ -20,6 +20,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Runtime packages only. --omit=optional is needed because npm marks the Prisma CLI, a development tool,
+      # as an optional peer of @prisma/client.
+      - run: npm run audit:runtime
       - run: npm run lint
       - run: npm run typecheck
       - name: Create .env with throwaway passwords

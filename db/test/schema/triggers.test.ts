@@ -54,7 +54,7 @@ describeWithDatabase('triggers', (db) => {
     trigger: string;
     what: string;
     role?: 'ledgercore_api' | 'ledgercore_owner';
-    code: '23001' | '23514' | '42501';
+    code: '23001' | '23514' | '42501' | 'LC001';
     message: string;
     bad: () => Promise<unknown>;
   }
@@ -94,15 +94,15 @@ describeWithDatabase('triggers', (db) => {
     { trigger: 'ledger_transactions_verify', what: 'a header with no lines', code: '23514', message: 'expected 2 entries, found 0', bad: () => post(session, 'TRANSFER', [], { entryCount: 2 }) },
     { trigger: 'ledger_entries_verify', what: 'a balanced pair added to a committed posting', code: '23514', message: 'expected 2 entries, found 4', bad: () => addLines(session, w.transfer.posting, pair(ledger.clearing, ledger.empty, 500n), 'NGN', 3) },
     { trigger: 'ledger_entries_apply_balance', what: 'an overdraft', code: '23514', message: 'account_balances_non_negative_check', bad: () => transfer(session, w.empty, w.a, w.user, 1n) },
-    { trigger: 'ledger_entries_apply_balance', what: 'a transfer from a frozen account', code: '23514', message: 'is FROZEN', bad: async () => {
+    { trigger: 'ledger_entries_apply_balance', what: 'a transfer from a frozen account', code: 'LC001', message: 'is FROZEN', bad: async () => {
       await setStatus(w.a, 'FROZEN');
       await transfer(session, w.a, w.b, w.user, 500n);
     } },
-    { trigger: 'ledger_entries_apply_balance', what: 'a deposit to a closed account', code: '23514', message: 'is CLOSED', bad: async () => {
+    { trigger: 'ledger_entries_apply_balance', what: 'a deposit to a closed account', code: 'LC001', message: 'is CLOSED', bad: async () => {
       await setStatus(w.empty, 'CLOSED');
       await fund(session, 'DEPOSIT', w.empty, w.user, 500n);
     } },
-    { trigger: 'ledger_entries_apply_balance', what: 'a reversal that reaches a closed account', code: '23514', message: 'is CLOSED', bad: async () => {
+    { trigger: 'ledger_entries_apply_balance', what: 'a reversal that reaches a closed account', code: 'LC001', message: 'is CLOSED', bad: async () => {
       await fund(session, 'DEPOSIT', w.empty, w.user, 500n);
       const withdrawal = await fund(session, 'WITHDRAWAL', w.empty, w.user, 500n);
       await setStatus(w.empty, 'CLOSED');

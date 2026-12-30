@@ -102,7 +102,7 @@ describeWithDatabase('specification checks', (db) => {
     }],
     [23, 'closing an account that holds money', '23514', 'account with non-zero balance cannot be closed', asApi, () =>
       api.query(`UPDATE accounts SET status = 'CLOSED' WHERE id = $1`, [w.a])],
-    [24, 'posting to a frozen account', '23514', 'is FROZEN', asApi, async () => {
+    [24, 'posting to a frozen account', 'LC001', 'is FROZEN', asApi, async () => {
       await api.query(`UPDATE accounts SET status = 'FROZEN' WHERE id = $1`, [w.b]);
       await transfer(api, w.a, w.b, w.user, 500n);
     }],

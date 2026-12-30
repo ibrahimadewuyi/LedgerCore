@@ -17,8 +17,8 @@ npm run db:migrate        # creates the schema, as ledgercore_owner
 ```
 
 For a laptop, set `LEDGERCORE_ENV=development`. Generate each password with
-`openssl rand -hex 24`. Put the owner's password in `MIGRATION_DATABASE_URL` too. `.env` is ignored by
-git.
+`openssl rand -hex 24`. Three URLs repeat a password from the same file: `MIGRATION_DATABASE_URL` the
+owner's, `API_DATABASE_URL` the API role's and `REDIS_URL` the Redis one. `.env` is ignored by git.
 
 PostgreSQL listens on `127.0.0.1:55432`, not 5432, because another PostgreSQL often uses that port.
 Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
@@ -26,16 +26,47 @@ Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
 `npm run infra:down` stops both services. PostgreSQL keeps its data; Redis does not, because it stores
 nothing on disk.
 
+If your database is older than the API, add the new variables from `.env.example` to `.env`, then run
+`npm run db:apply` once, because `ledgercore_owner` no longer has `CREATEDB`, and `npm run db:migrate`.
+
+## API
+
+```sh
+npm run api:build         # generates the Prisma client and compiles apps/api
+npm run api:start         # reads .env; stop it with Ctrl+C
+curl -i http://127.0.0.1:3000/health/ready
+```
+
+| Variable | Value |
+|---|---|
+| `LEDGERCORE_ENV` | `development`, `ci` or `production` |
+| `API_HOST` | The address to listen on. `127.0.0.1` accepts only this machine; a container needs `0.0.0.0` |
+| `API_PORT` | The port to listen on |
+| `API_DATABASE_URL` | A `postgresql://` URL for `ledgercore_api` |
+| `REDIS_URL` | A `redis://` URL |
+
+All five are required. The API stops at once, and names the problem, if one is missing or invalid or if the
+database role or settings are wrong. If PostgreSQL is only unreachable, it starts and keeps trying.
+
+- `GET /health/live` passes while the process responds.
+- `GET /health/ready` passes when the database is usable and has this version's migration. Without Redis it
+  still passes, and reports `degraded`. The reason for a failure is in the log, not in the response.
+
+Logs are JSON lines on standard output. They never contain a database error's text, only its SQLSTATE and
+constraint name.
+
 ## Checks
 
 ```sh
 npm run lint
 npm run typecheck
 npm test
+npm run audit:runtime     # high and critical findings in runtime packages; needs the network
 ```
 
-Each of these first generates the Prisma client into `generated/`, which is not committed. Run the tests
-through `npm test`, not `npx jest`: the Prisma client needs a Node flag that the script sets.
+The first three also generate the Prisma client into `generated/`, which is not committed, and `npm test`
+compiles the API. Run the tests through `npm test`, not `npx jest`: the Prisma client needs a Node flag that
+the script sets.
 
 The tests need only Docker running. They start their own temporary PostgreSQL servers and do not
 touch the one from `infra:up`. If a test run is killed, its containers and volumes may remain; their
@@ -53,6 +84,9 @@ names start with `lc-test-`.
 - Do not use `prisma migrate dev`. It misreads the enum defaults and would drop them.
 - Start each migration file with `BEGIN;` and end it with `COMMIT;`. If a statement cannot run in a
   transaction, give it its own file with a line that starts with `-- no-transaction:` and says why.
+- After adding a migration, set `apps/api/src/health/required-migration.ts` to its name.
+- A migration must not break the API version already running. Removing a column takes two releases: stop
+  using it, then drop it.
 - Never edit a migration that has been applied outside your laptop. Add a new one.
 - If a migration fails, nothing from its file is kept. Fix the file, run
   `node --env-file=.env node_modules/prisma/build/index.js migrate resolve --rolled-back <name>` and

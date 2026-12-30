@@ -66,7 +66,7 @@ describeWithDatabase('deposit against closing the account', (db) => {
 
   test('B11: a deposit that starts during a close is refused', async () => {
     const error = await race(closer, close, depositor, deposit);
-    expect(error).toMatchObject({ code: '23514', message: `account ${account} is CLOSED` });
+    expect(error).toMatchObject({ code: 'LC001', message: `account ${account} is CLOSED` });
     expect([await statusOf(), await balanceOf(admin, account)]).toEqual(['CLOSED', 0n]);
   });
 

@@ -28,3 +28,13 @@ Takeaways from each phase, newest phase last. "Observed" means it was run on Pos
 4. **Correct transfers can still deadlock.** Ada to Bola and Bola to Ada, each debiting first, end up waiting for each other. PostgreSQL aborts one with `40P01`. No balance is wrong, because the aborted transaction rolls back completely. Nothing in the schema prevents this. The API must lock both balance rows in one fixed order before inserting entries, and retry the whole transaction from `BEGIN` if one still occurs. Not run yet; phase 6 builds the lock order and retry, and phase 9 tests opposing transfers.
 5. **`ENABLE ALWAYS` has to cover the triggers that write too.** Observed in a `replica` session: with only the refusing triggers set to `ALWAYS`, an ₦80,000 transfer from ₦50,000 was saved and no balance changed.
 6. **A schema tool sees only what it models.** Observed: `prisma migrate diff` missed a missing `CHECK`, partial index and trigger, and an extra grant. The `pg_dump` snapshot caught them all.
+
+## Phase 2: api-skeleton (30 December 2026)
+
+1. **A success and a refusal need different transactions.** A `SUCCESS` row commits with the money. A `DENIED` row is written after the rollback, because the failed transaction can no longer keep anything.
+2. **Never ask for a second connection while holding the first.** Observed with more simultaneous refusals than the pool has connections: writing the refusal before the rollback gave `503` instead of `422`. Release first, then write.
+3. **A type can look strict and still let the mistake through.** Observed: Prisma's transaction type accepts the ordinary client, so a false `SUCCESS` row would compile. A private marker makes the compiler refuse it.
+4. **A lost connection during `COMMIT` means "unknown", not "failed".** The database holds the money and its audit row, or neither. A `FAILURE` row could be false and could never be corrected, and an automatic retry could move the money twice. The API returns `500` and logs it. Phase 7's idempotency keys make repeating the request safe.
+5. **An SQLSTATE can have several meanings.** `23514` covered both an overdraft and a bug in our own posting code. Recognise the exact refusals and treat the rest as our fault. Observed: Prisma drops the constraint name when a trigger raises the error.
+6. **`live` and `ready` lead to different actions.** Failing `live` restarts the process, so it checks nothing a restart cannot fix. `ready` accepts migrations newer than its own; otherwise every migration would take all running copies out of service.
+7. **The wrong role fails silently.** Connected as the owner, everything works and no grant protects anything. Settings are read at login, so every new connection is checked.
