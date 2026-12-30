@@ -11,7 +11,7 @@ JOIN pg_roles USING (rolname)
 CROSS JOIN LATERAL (VALUES
   ('SUPERUSER',        rolsuper::text,       'false'),
   ('CREATEROLE',       rolcreaterole::text,  'false'),
-  ('CREATEDB',         rolcreatedb::text,    can_createdb::text),
+  ('CREATEDB',         rolcreatedb::text,    'false'),
   ('REPLICATION',      rolreplication::text, 'false'),
   ('BYPASSRLS',        rolbypassrls::text,   'false'),
   ('LOGIN',            rolcanlogin::text,    can_login::text),
