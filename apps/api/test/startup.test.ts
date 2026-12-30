@@ -1,7 +1,8 @@
-// S10 and S16 with the compiled API as its own process, and a clean shutdown.
+// S10, S16 and S18 with the compiled API as its own process, and a clean shutdown.
 import type { ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createServer } from 'node:net';
+import { connect, createServer, type Server } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { jest } from '@jest/globals';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
@@ -17,6 +18,30 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+/** This machine's addresses other than 127.0.0.1. Link-local ones also need an interface name, so not those. */
+const otherAddresses = () =>
+  Object.values(networkInterfaces())
+    .flatMap((addresses) => addresses ?? [])
+    .map(({ address }) => address)
+    .filter((address) => address !== '127.0.0.1' && !address.startsWith('fe80:'));
+
+function accepts(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port, timeout: 1_000 });
+    const answer = (accepted: boolean) => () => {
+      socket.destroy();
+      resolve(accepted);
+    };
+    socket.on('connect', answer(true)).on('timeout', answer(false)).on('error', answer(false));
+  });
+}
+
+async function accepting(port: number): Promise<string[]> {
+  const addresses = otherAddresses();
+  const answers = await Promise.all(addresses.map((address) => accepts(address, port)));
+  return addresses.filter((_, i) => answers[i]);
+}
+
 describeWithDatabase('starting and stopping the API', (db) => {
   let admin: Client;
   beforeAll(async () => {
@@ -30,7 +55,7 @@ describeWithDatabase('starting and stopping the API', (db) => {
   const start = async (change: Record<string, string | undefined> = {}) => {
     const port = await freePort();
     const api = spawnApi({
-      LEDGERCORE_ENV: 'ci', API_PORT: String(port), API_DATABASE_URL: db.server.url('ledgercore_api', db.name),
+      LEDGERCORE_ENV: 'ci', API_HOST: '127.0.0.1', API_PORT: String(port), API_DATABASE_URL: db.server.url('ledgercore_api', db.name),
       REDIS_URL: NO_REDIS, ...change,
     });
     processes.push(api.child);
@@ -45,6 +70,23 @@ describeWithDatabase('starting and stopping the API', (db) => {
     api.child.kill('SIGTERM');
     expect(await api.exited).toBe(0);
     expect(api.logs().filter((line) => line.level === 'fatal')).toEqual([]);
+  });
+
+  test('S18: with API_HOST=127.0.0.1 it listens on that address only', async () => {
+    // Control: a server without a host, as the API would be if it ignored API_HOST, is reachable on another
+    // address of this machine. Otherwise the check below could not fail.
+    const everywhere: Server = createServer((socket) => socket.destroy()).listen(0);
+    await new Promise((resolve) => everywhere.on('listening', resolve));
+    const { port } = everywhere.address() as { port: number };
+    const reachable = await accepting(port);
+    await new Promise((resolve) => everywhere.close(resolve));
+    expect(reachable).not.toEqual([]);
+
+    const api = await start({ API_HOST: '127.0.0.1', API_PORT: String(port) });
+    await eventually('the API is listening', () => api.output().includes('the API is listening'));
+    expect(await accepts('127.0.0.1', port)).toBe(true);
+    expect(await accepting(port)).toEqual([]);
+    expect(api.logs().find((line) => line.msg === 'the API is listening')).toMatchObject({ host: '127.0.0.1', port });
   });
 
   async function expectExit(change: Record<string, string | undefined>, problem: string) {
@@ -89,6 +131,8 @@ describeWithDatabase('starting and stopping the API', (db) => {
   });
 
   test.each([
+    ['API_HOST', undefined, 'API_HOST is not set'],
+    ['API_HOST', 'secret-value:3000', 'API_HOST is invalid: expected an IP address or a host name'],
     ['API_PORT', undefined, 'API_PORT is not set'],
     ['API_DATABASE_URL', 'secret-value', 'API_DATABASE_URL is invalid: expected a postgresql:// URL'],
   ])('S16: with %s=%s it exits with the name and no value', async (name, value, problem) => {

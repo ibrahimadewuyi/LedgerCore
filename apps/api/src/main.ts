@@ -18,8 +18,8 @@ try {
   const config = loadConfig(process.env);
   const app = await createApp(AppModule.register(config, logger), logger);
   app.enableShutdownHooks(['SIGTERM', 'SIGINT'], { useProcessExit: true });
-  await app.listen(config.port);
-  logger.info({ environment: config.environment, port: config.port }, 'the API is listening');
+  await app.listen(config.port, config.host);
+  logger.info({ environment: config.environment, host: config.host, port: config.port }, 'the API is listening');
 } catch (error) {
   stop(error);
 }

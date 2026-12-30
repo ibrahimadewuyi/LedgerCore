@@ -1,7 +1,8 @@
-// S12 and S13 stop real servers, so this file starts its own.
+// S12 and S13 stop real servers and S17 changes a role's password, so this file starts its own.
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
-import { TestServer } from '../../../db/test/support/server.ts';
-import { eventually, type RunningApi, startApi } from './support/api.ts';
+import { sqlstate, TestServer } from '../../../db/test/support/server.ts';
+import { eventually, NO_REDIS, type RunningApi, spawnApi, startApi } from './support/api.ts';
 import { PROBE } from './support/probe.ts';
 
 /** Two different free ports. Docker would choose new ones at each start, and the API could not follow. */
@@ -66,5 +67,41 @@ describe('outages', () => {
     await expectLive();
     await start('redis');
     await expectReady('Redis recovers', UP);
+  });
+
+  test('S17: with a wrong password the API starts unready, and recovers once the password is right', async () => {
+    const password = server.passwords.ledgercore_api;
+    const wrong = randomBytes(16).toString('hex');
+    // Control: PostgreSQL demands a password here. With a trust rule, any password would work.
+    expect(await sqlstate(server.connect('ledgercore_api', wrong))).toBe('28P01');
+
+    const [port] = await freePorts();
+    const databaseUrl = server.url('ledgercore_api').replace(password, wrong);
+    const process = spawnApi({
+      LEDGERCORE_ENV: 'ci', API_HOST: '127.0.0.1', API_PORT: String(port), API_DATABASE_URL: databaseUrl, REDIS_URL: NO_REDIS,
+    });
+    const get = (path: string) => fetch(`http://127.0.0.1:${port}/health/${path}`);
+    const admin = await server.connect();
+    try {
+      await eventually('the API starts or exits', () => process.output().includes('is listening') || process.child.exitCode !== null);
+      expect(process.child.exitCode).toBeNull();
+      expect((await get('live')).status).toBe(200);
+      const refused = await get('ready');
+      expect([refused.status, await refused.json()]).toEqual([
+        503, { status: 'unavailable', database: 'unavailable', redis: 'degraded' },
+      ]);
+      for (const msg of ['started without a database connection', 'not ready: the database check failed']) {
+        expect(JSON.stringify(process.logs().filter((line) => line.msg === msg))).toContain('"sqlstate":"28P01"');
+      }
+
+      await admin.query(`ALTER ROLE ledgercore_api PASSWORD '${wrong}'`);
+      await eventually('ready recovers', async () => (await get('ready')).status === 200);
+      expect(process.child.exitCode).toBeNull(); // the same process
+      expect(process.output()).not.toContain(wrong);
+    } finally {
+      await admin.query(`ALTER ROLE ledgercore_api PASSWORD '${password}'`);
+      process.child.kill('SIGKILL');
+      await process.exited;
+    }
   });
 });

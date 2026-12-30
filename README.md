@@ -40,11 +40,12 @@ curl -i http://127.0.0.1:3000/health/ready
 | Variable | Value |
 |---|---|
 | `LEDGERCORE_ENV` | `development`, `ci` or `production` |
+| `API_HOST` | The address to listen on. `127.0.0.1` accepts only this machine; a container needs `0.0.0.0` |
 | `API_PORT` | The port to listen on |
 | `API_DATABASE_URL` | A `postgresql://` URL for `ledgercore_api` |
 | `REDIS_URL` | A `redis://` URL |
 
-All four are required. The API stops at once, and names the problem, if one is missing or invalid or if the
+All five are required. The API stops at once, and names the problem, if one is missing or invalid or if the
 database role or settings are wrong. If PostgreSQL is only unreachable, it starts and keeps trying.
 
 - `GET /health/live` passes while the process responds.

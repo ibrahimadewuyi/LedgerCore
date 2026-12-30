@@ -69,13 +69,13 @@ export async function startApi(
 ): Promise<RunningApi> {
   const output: string[] = [];
   const logger = createLogger({ write: (line) => void output.push(line) });
-  const config = { environment: 'ci' as const, port: 0, databaseUrl, redisUrl };
+  const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl };
   class TestModule {}
   const app = await createApp(
     { module: TestModule, imports: [AppModule.register(config, logger), DatabaseModule, AuditModule], ...extra },
     logger,
   );
-  await app.listen(0, '127.0.0.1');
+  await app.listen(config.port, config.host);
   return new RunningApi(app, output);
 }
 
