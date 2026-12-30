@@ -25,7 +25,7 @@ INV, OD and scenario IDs (C-1, D-3 and so on) are the spec's own.
 
 | # | Feature | Main thing to learn | Decide first | Done when | Status |
 |---|---|---|---|---|---|
-| 3 | `auth`: register, login, refresh, logout | Refresh rotation as a concurrency problem | – | D-5 passes, including two simultaneous refreshes | Not started |
+| 3 | `auth`: register, login, refresh, logout | Refresh rotation as a concurrency problem | Decided: ADR-021, ADR-022, ADR-023 | D-5 passes, including two simultaneous refreshes | Designing |
 | 4 | `access-control`: roles, ownership, rate limits | 404 or 403; what happens when Redis is down | OD-12 | Role and ownership guards tested; limits have a fallback | Not started |
 | 5 | `accounts`: open, list, balance, freeze, close | Trigger provisioning; status changes racing with postings | – | Users see only their own accounts; closing a funded account is refused | Not started |
 
@@ -109,11 +109,14 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 | Phase | Item |
 |---|---|
 | 4 | An operator-run command that creates the first admin |
+| 4, 8 | Apply ADR-022: admin actions check status and role in the database; moving money checks status in its transaction |
 | 11 | Posting times are transaction start times, so they can differ from commit order |
 | 13 | Grant `DELETE` on `idempotency_keys` with the cleanup job |
+| 13 | Remove expired refresh tokens, which also needs a `DELETE` grant |
 | 14 | Write grants for `ledgercore_recon`, and the specification's check 31 |
 | 18 | How long shutdown waits between failing `ready` and closing the server, once the load balancer is known |
 | 18 | Provisioning needs a superuser, which many managed PostgreSQL services do not offer |
+| 18 | Before real users: email verification, breached-password screening and password reset |
 
 ## Before phase 0
 
