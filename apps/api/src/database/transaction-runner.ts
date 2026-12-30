@@ -12,14 +12,19 @@ declare const marker: unique symbol;
  */
 export type Tx = Prisma.TransactionClient & { readonly [marker]: true };
 
-/** The only place that opens a transaction. Phase 6 adds the isolation level and retries here. */
+export interface TransactionOptions {
+  /** Without it, the database's default applies. Only for a transaction that is wrong at any other level. */
+  isolationLevel?: 'ReadCommitted';
+}
+
+/** The only place that opens a transaction. Phase 6 decides the default isolation level and adds retries here. */
 @Injectable()
 export class TransactionRunner {
   private readonly current = new AsyncLocalStorage<{ open: boolean }>();
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async run<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+  async run<T>(work: (tx: Tx) => Promise<T>, { isolationLevel }: TransactionOptions = {}): Promise<T> {
     this.assertNoneOpen('TransactionRunner.run');
     const transaction = { open: true };
     let committing = false;
@@ -32,7 +37,7 @@ export class TransactionRunner {
             return result;
           },
           // Longer than the pool's own limit. If Prisma gave up first, the connection error would be lost.
-          { maxWait: CONNECTION_TIMEOUT_MS + 1_000 },
+          { maxWait: CONNECTION_TIMEOUT_MS + 1_000, isolationLevel },
         ),
       );
     } catch (error) {
