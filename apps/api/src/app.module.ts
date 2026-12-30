@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { AuditModule } from './audit/audit.module.ts';
+import { AuthModule } from './auth/auth.module.ts';
 import type { Config } from './config.ts';
 import { DatabaseModule } from './database/database.module.ts';
 import { DatabaseErrorMapper } from './errors/database-error-mapper.ts';
@@ -15,7 +16,7 @@ export class AppModule {
     return {
       module: AppModule,
       global: true, // so every module can inject what is exported below
-      imports: [DatabaseModule, AuditModule, HealthModule],
+      imports: [DatabaseModule, AuditModule, AuthModule, HealthModule],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: LOGGER, useValue: logger },
