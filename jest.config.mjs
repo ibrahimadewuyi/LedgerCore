@@ -16,6 +16,17 @@ export default {
       // The generated Prisma client imports its own TypeScript files with a .js extension.
       moduleNameMapper: { '^(\\.{1,2}/.*)\\.js$': '$1' },
     },
+    // API tests share that server too: Jest runs a setup file once for all projects that name it. A file that
+    // stops the server or changes its roles starts its own.
+    {
+      displayName: 'api',
+      testMatch: ['<rootDir>/apps/api/test/**/*.test.ts'],
+      globalSetup: '<rootDir>/db/test/schema/setup.ts',
+      globalTeardown: '<rootDir>/db/test/schema/teardown.ts',
+      // NestJS 12 is published only as ES modules, so these files run as ES modules, as in production.
+      extensionsToTreatAsEsm: ['.ts'],
+      transform: { '^.+\\.ts$': ['ts-jest', { useESM: true, tsconfig: '<rootDir>/apps/api/tsconfig.json' }] },
+    },
   ],
   // Several test files start their own PostgreSQL server, so limit how many start together.
   maxWorkers: 4,
