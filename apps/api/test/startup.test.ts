@@ -7,16 +7,8 @@ import { jest } from '@jest/globals';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
 import { ReadinessService } from '../src/health/readiness.service.ts';
-import { eventually, NO_REDIS, spawnApi, startApi } from './support/api.ts';
+import { eventually, freePort, NO_REDIS, spawnApi, startApi } from './support/api.ts';
 import { PROBE, ProbeService } from './support/probe.ts';
-
-async function freePort(): Promise<number> {
-  const server = createServer().listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.on('listening', resolve));
-  const { port } = server.address() as { port: number };
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
 
 /** This machine's addresses other than 127.0.0.1. Link-local ones also need an interface name, so not those. */
 const otherAddresses = () =>
@@ -135,6 +127,8 @@ describeWithDatabase('starting and stopping the API', (db) => {
     ['API_HOST', 'secret-value:3000', 'API_HOST is invalid: expected an IP address or a host name'],
     ['API_PORT', undefined, 'API_PORT is not set'],
     ['API_DATABASE_URL', 'secret-value', 'API_DATABASE_URL is invalid: expected a postgresql:// URL'],
+    ['JWT_PRIVATE_KEY', undefined, 'JWT_PRIVATE_KEY is not set'],
+    ['JWT_PRIVATE_KEY', 'secret-value', 'JWT_PRIVATE_KEY is invalid: expected an Ed25519 key from npm run api:generate-key'],
   ])('S16: with %s=%s it exits with the name and no value', async (name, value, problem) => {
     expect(await expectExit({ [name]: value }, problem)).not.toContain('secret-value');
   });

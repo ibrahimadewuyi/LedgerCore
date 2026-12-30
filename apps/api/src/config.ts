@@ -1,3 +1,4 @@
+import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 
@@ -13,6 +14,18 @@ function isHost(value: string): boolean {
   // A name cannot end in a number, so 127.0.0.256 is a mistyped address and not a name.
   return value.length <= 253 && labels.every((label) => LABEL.test(label)) && !/^\d+$/.test(labels.at(-1)!);
 }
+
+/** One line of base64, because a PEM file's line breaks do not survive every way of setting a variable. */
+function signingKey(value: string): KeyObject | undefined {
+  try {
+    const key = createPrivateKey({ key: Buffer.from(value, 'base64'), format: 'der', type: 'pkcs8' });
+    return key.asymmetricKeyType === 'ed25519' ? key : undefined;
+  } catch {
+    return undefined; // the reason could describe the value
+  }
+}
+
+const tokenName = { schema: z.string().regex(/^[\x21-\x7e]{1,200}$/), expected: 'up to 200 ASCII characters without spaces' };
 
 // Every variable the API reads. The owner's and administrator's are not here on purpose.
 const VARIABLES = {
@@ -30,6 +43,16 @@ const VARIABLES = {
     expected: 'a postgresql:// URL',
   },
   REDIS_URL: { schema: z.string().refine(url('redis:', 'rediss:')), expected: 'a redis:// URL' },
+  JWT_PRIVATE_KEY: {
+    schema: z.string().transform((value, context) => {
+      const key = signingKey(value);
+      if (!key) context.addIssue('invalid');
+      return key as KeyObject;
+    }),
+    expected: 'an Ed25519 key from npm run api:generate-key',
+  },
+  JWT_ISSUER: tokenName,
+  JWT_AUDIENCE: tokenName,
 } as const;
 
 export interface Config {
@@ -39,6 +62,8 @@ export interface Config {
   port: number;
   databaseUrl: string;
   redisUrl: string;
+  /** Signs and checks access tokens. */
+  jwt: { privateKey: KeyObject; issuer: string; audience: string };
 }
 
 export class ConfigurationError extends Error {
@@ -62,6 +87,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     port: read('API_PORT'),
     databaseUrl: read('API_DATABASE_URL'),
     redisUrl: read('REDIS_URL'),
+    jwt: { privateKey: read('JWT_PRIVATE_KEY'), issuer: read('JWT_ISSUER'), audience: read('JWT_AUDIENCE') },
   };
   if (problems.length > 0) throw new ConfigurationError(problems.join('; '));
   return config;
