@@ -12,7 +12,7 @@ The specification creates roles inside the baseline migration. Roles belong to t
 
 1. Roles are infrastructure. One repeatable SQL script, run by an administrator through `psql`, creates them on laptops, in CI and in production.
 2. Passwords are never in the script or the repository. They come from the git-ignored `.env`, a throwaway CI value, or a production secret store.
-3. Migrations run as `ledgercore_owner`, never as superuser. It gets `CREATEDB` in development only, for the shadow database. The environment must be set explicitly and is never inferred.
+3. Migrations run as `ledgercore_owner`, never as superuser. It gets `CREATEDB` in development only, for the shadow database. *(Superseded 30 December 2026: `prisma migrate dev` is not used, so it no longer gets `CREATEDB` in any environment. See `docs/lld/api-skeleton.md`, section 11.)* The environment must be set explicitly and is never inferred.
 4. Default privileges establish a restrictive baseline; migrations explicitly grant what each object requires. Default privileges never grant access.
 5. The baseline removes the default right of `PUBLIC` to execute new functions, for all schemas.
 6. The first CI test connects as `ledgercore_api` to a real PostgreSQL and checks that:
