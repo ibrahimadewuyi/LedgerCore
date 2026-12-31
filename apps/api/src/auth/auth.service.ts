@@ -19,6 +19,9 @@ export interface Session {
 }
 
 type LoginRefusal = 'UNKNOWN_EMAIL' | 'WRONG_PASSWORD' | 'USER_DISABLED' | 'PASSWORD_CHANGED';
+type LoginResult =
+  | { refused: LoginRefusal; userId?: string }
+  | { refused?: undefined; user: LockedUser; refresh: IssuedRefreshToken };
 
 // The read after the lock must see what the previous holder committed.
 const READ_COMMITTED = { isolationLevel: 'ReadCommitted' } as const;
@@ -53,7 +56,18 @@ export class AuthService {
     }
   }
 
-  async login({ email, password }: Credentials): Promise<Session> {
+  /**
+   * If the hash changes while the login waits for the lock, another login may only have stored the same password
+   * with newer settings. So it starts again once, and only the final outcome is recorded.
+   */
+  async login(credentials: Credentials): Promise<Session> {
+    let result = await this.attemptLogin(credentials);
+    if (result.refused === 'PASSWORD_CHANGED') result = await this.attemptLogin(credentials);
+    if (result.refused) return this.refuseLogin(result.refused, result.userId);
+    return this.session(result.user, result.refresh);
+  }
+
+  private async attemptLogin({ email, password }: Credentials): Promise<LoginResult> {
     const found = await this.prisma.user.findUnique({
       where: { email },
       select: { id: true, status: true, passwordHash: true },
@@ -61,26 +75,24 @@ export class AuthService {
     // Exactly one Argon2id check in every case, and before the transaction, so it holds no lock or connection.
     if (!found) {
       await this.passwords.verifyDummy(password);
-      return this.refuseLogin('UNKNOWN_EMAIL');
+      return { refused: 'UNKNOWN_EMAIL' };
     }
-    if (!(await this.passwords.verify(found.passwordHash, password))) return this.refuseLogin('WRONG_PASSWORD', found.id);
-    if (found.status !== 'ACTIVE') return this.refuseLogin('USER_DISABLED', found.id);
+    const userId = found.id;
+    if (!(await this.passwords.verify(found.passwordHash, password))) return { refused: 'WRONG_PASSWORD', userId };
+    if (found.status !== 'ACTIVE') return { refused: 'USER_DISABLED', userId };
     const newHash = this.passwords.needsRehash(found.passwordHash) ? await this.passwords.hash(password) : undefined;
 
-    const result = await this.transactions.run(async (tx) => {
-      const user = await this.refreshTokens.lockUser(tx, found.id);
-      if (user.status !== 'ACTIVE') return { refused: 'USER_DISABLED' } as const;
-      if (user.passwordHash !== found.passwordHash) return { refused: 'PASSWORD_CHANGED' } as const;
+    return this.transactions.run(async (tx): Promise<LoginResult> => {
+      const user = await this.refreshTokens.lockUser(tx, userId);
+      if (user.status !== 'ACTIVE') return { refused: 'USER_DISABLED', userId };
+      if (user.passwordHash !== found.passwordHash) return { refused: 'PASSWORD_CHANGED', userId };
       if (newHash !== undefined) {
-        await tx.user.update({ where: { id: user.id }, data: { passwordHash: newHash }, select: { id: true } });
+        await tx.user.update({ where: { id: userId }, data: { passwordHash: newHash }, select: { id: true } });
       }
-      const refresh = await this.refreshTokens.issue(tx, user.id);
-      await this.audit.recordSuccess(tx, byUser(user.id, 'auth.login'));
+      const refresh = await this.refreshTokens.issue(tx, userId);
+      await this.audit.recordSuccess(tx, byUser(userId, 'auth.login'));
       return { user, refresh };
     }, READ_COMMITTED);
-
-    if (result.refused) return this.refuseLogin(result.refused, found.id);
-    return this.session(result.user, result.refresh);
   }
 
   async refresh(token: string | undefined): Promise<Session> {

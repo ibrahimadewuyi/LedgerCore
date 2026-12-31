@@ -1,6 +1,7 @@
 // Calls the auth endpoints as a client, and arranges requests so that they really wait for each other.
 import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
+import { inTransaction } from '../../../../db/test/support/ledger.ts';
 import { eventually, type Reply } from './api.ts';
 
 export const PASSWORD = 'correct horse battery staple';
@@ -132,3 +133,22 @@ export async function race<A, B>(
 export const beforeTheUserLock = (userId: string) => `SELECT FROM users WHERE id = '${userId}' FOR NO KEY UPDATE`;
 /** The first operation waits in the middle: it holds its row locks, but cannot write to refresh_tokens yet. */
 export const BEFORE_THE_FIRST_WRITE = 'LOCK TABLE refresh_tokens IN SHARE MODE';
+
+/** Runs `request` against a change to its user that has begun but not committed. */
+export async function during<T>(
+  owner: Client, admin: Client, userId: string, change: () => Promise<unknown>, request: () => Promise<T>,
+): Promise<T> {
+  let reply: Promise<T> | undefined;
+  try {
+    await inTransaction(owner, async () => {
+      await owner.query(beforeTheUserLock(userId));
+      reply = request();
+      await untilWaiting(admin, 1);
+      await change();
+    });
+  } catch (error) {
+    await reply?.catch(() => undefined);
+    throw error;
+  }
+  return reply!;
+}

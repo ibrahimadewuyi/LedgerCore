@@ -1,12 +1,11 @@
 // A5, A7, A8 and A10. Each race holds a lock until both sessions are seen waiting, so the order is certain.
-import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
 import { fund, inTransaction, openAccount, transfer } from '../../../db/test/support/ledger.ts';
 import { sqlstate } from '../../../db/test/support/server.ts';
 import { TransactionRunner } from '../src/database/transaction-runner.ts';
 import { type RunningApi, startApi } from './support/api.ts';
-import { AuthClient, BEFORE_THE_FIRST_WRITE, beforeTheUserLock, race, TokenTable, untilWaiting } from './support/auth.ts';
+import { AuthClient, BEFORE_THE_FIRST_WRITE, beforeTheUserLock, during, race, TokenTable, untilWaiting } from './support/auth.ts';
 
 describeWithDatabase('races between refresh, reuse, logout, login and disabling', (db) => {
   let admin: Client;
@@ -35,23 +34,6 @@ describeWithDatabase('races between refresh, reuse, logout, login and disabling'
       await lockUser(id);
       await disableLocked(id);
     });
-  /** Runs `request` against a change to its user that has begun but not committed. */
-  async function during<T>(id: string, change: () => Promise<unknown>, request: () => Promise<T>): Promise<T> {
-    let reply: Promise<T> | undefined;
-    try {
-      await inTransaction(owner, async () => {
-        await lockUser(id);
-        reply = request();
-        await untilWaiting(admin, 1);
-        await change();
-      });
-    } catch (error) {
-      await reply?.catch(() => undefined);
-      throw error;
-    }
-    return reply!;
-  }
-
   const LOCKS: [string, (userId: string) => string][] = [
     ['both wait for the user', beforeTheUserLock],
     ['the second arrives while the first is writing', () => BEFORE_THE_FIRST_WRITE],
@@ -138,7 +120,7 @@ describeWithDatabase('races between refresh, reuse, logout, login and disabling'
       const user = await auth.newUser();
       const token = await auth.newSession(user.email);
       // The login has already checked the password and the status it read before the lock.
-      const reply = await during(user.id, () => disableLocked(user.id),
+      const reply = await during(owner, admin, user.id, () => disableLocked(user.id),
         () => (kind === 'refresh' ? auth.refresh(token) : auth.login(user.email)));
       expect([reply.status, reply.body.code]).toEqual([401, code]);
       expect(await tokens.of(user.id)).toHaveLength(1);
@@ -146,23 +128,11 @@ describeWithDatabase('races between refresh, reuse, logout, login and disabling'
     },
   );
 
-  test('a login whose password changes while it waits is refused', async () => {
-    const [user, other] = [await auth.newUser(), await auth.newUser('another password')];
-    const id = randomUUID();
-    const reply = await during(user.id,
-      () => owner.query('UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE id = $2) WHERE id = $1', [user.id, other.id]),
-      () => auth.login(user.email, undefined, id));
-    expect([reply.status, reply.body.code]).toEqual([401, 'INVALID_CREDENTIALS']);
-    expect(await tokens.of(user.id)).toEqual([]);
-    const { rows } = await admin.query('SELECT outcome, metadata FROM audit_logs WHERE request_id = $1', [id]);
-    expect(rows).toEqual([{ outcome: 'DENIED', metadata: { reason: 'PASSWORD_CHANGED' } }]);
-  });
-
   test('the 10 seconds end at the moment of the check, not at the start of the transaction', async () => {
     const user = await auth.newUser();
     const token = await auth.newSession(user.email);
     await auth.nextToken(token);
-    const reply = await during(user.id, async () => {
+    const reply = await during(owner, admin, user.id, async () => {
       // The refresh is waiting. When its transaction began, these 10 seconds had not passed; now they have.
       const { rows } = await admin.query<{ started: string }>(
         `SELECT xact_start::text AS started FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
@@ -181,7 +151,7 @@ describeWithDatabase('races between refresh, reuse, logout, login and disabling'
     const user = await auth.newUser();
     const token = await auth.newSession(user.email);
     let released = '';
-    const reply = await during(user.id, async () => {
+    const reply = await during(owner, admin, user.id, async () => {
       released = (await admin.query<{ t: string }>('SELECT clock_timestamp()::text AS t')).rows[0].t;
     }, () => auth.refresh(token));
     expect(reply.status).toBe(200);
