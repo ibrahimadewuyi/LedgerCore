@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ValidationError } from './auth-errors.ts';
+import { ValidationError } from '../errors/api-error.ts';
 
 // Checked before lowercasing: JavaScript turns some other letters, such as the Kelvin sign, into ASCII ones.
 const email = z.string().trim().max(254).regex(/^[\x21-\x7e]+$/).toLowerCase().pipe(z.email());

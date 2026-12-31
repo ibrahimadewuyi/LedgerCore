@@ -24,6 +24,9 @@ export class ErrorFilter implements ExceptionFilter {
       response.destroy(); // too late for an error body; do not pass a partial one off as complete
       return;
     }
+    if (error instanceof ApiError && error.retryAfterSeconds !== undefined) {
+      response.setHeader('Retry-After', String(error.retryAfterSeconds));
+    }
     this.host.httpAdapter.reply(response, { code, message, requestId: response.getHeader('X-Request-Id') }, status);
   }
 }

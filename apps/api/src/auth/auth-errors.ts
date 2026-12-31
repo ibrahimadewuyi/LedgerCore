@@ -1,11 +1,5 @@
 import { ApiError } from '../errors/api-error.ts';
 
-export class ValidationError extends ApiError {
-  constructor(message: string) {
-    super(400, 'VALIDATION_FAILED', message);
-  }
-}
-
 export class EmailTakenError extends ApiError {
   constructor() {
     super(409, 'EMAIL_TAKEN', 'This email already has an account.');
