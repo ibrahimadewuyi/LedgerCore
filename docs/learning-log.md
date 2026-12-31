@@ -38,3 +38,13 @@ Takeaways from each phase, newest phase last. "Observed" means it was run on Pos
 5. **An SQLSTATE can have several meanings.** `23514` covered both an overdraft and a bug in our own posting code. Recognise the exact refusals and treat the rest as our fault. Observed: Prisma drops the constraint name when a trigger raises the error.
 6. **`live` and `ready` lead to different actions.** Failing `live` restarts the process, so it checks nothing a restart cannot fix. `ready` accepts migrations newer than its own; otherwise every migration would take all running copies out of service.
 7. **The wrong role fails silently.** Connected as the owner, everything works and no grant protects anything. Settings are read at login, so every new connection is checked.
+8. **A reply and a log line can arrive in either order.** Observed in CI: a test read the API's log right after its HTTP reply, and the line had not arrived yet. Wait for a line you expect. Claim that something is absent only after the process has ended, because a late leak passes unnoticed.
+
+## Phase 3: auth (31 December 2026)
+
+1. **Lock something that already exists, not the row a race is about to create.** Observed: with only the token locked, revoking a family missed the successor that a running refresh was inserting, and it stayed live with no error. Refresh, reuse, login, logout and disabling a user therefore lock the user row first.
+2. **After waiting for a lock, read again.** What was read before the wait may be out of date. At `READ COMMITTED` the next statement sees what the previous holder committed. Observed: at `REPEATABLE READ` the revocation failed with `40001` instead.
+3. **Throwing inside a transaction undoes the work that led to the refusal.** Reuse is refused, but the revocation must stay. Return the result, commit, then throw. The revocation is a change that happened, so its audit row commits with it.
+4. **A lost reply looks exactly like theft.** The refresh commits, but the browser still has the old token. A retry after 3 seconds gets `409`; a first retry after 15 seconds revokes the family. This is a choice, not a bug: the server cannot tell the two apart, so an honest user sometimes logs in again and a thief does not keep access. The 10 seconds are for two tabs refreshing together. They do not recover a lost token.
+5. **`now()` is when the transaction began, not the present.** A request that waited for a lock would judge the 10 seconds by an old time. `clock_timestamp()` gives the moment of the check.
+6. **"It returns a string" does not test an identity.** Observed: with every access token saying `ADMIN`, or naming the wrong user, all 86 auth tests still passed. Breaking the code on purpose found this; reading green results did not.

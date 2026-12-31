@@ -4,6 +4,7 @@ import { HttpAdapterHost } from '@nestjs/core';
 import { describeError } from '../logging/describe-error.ts';
 import type { Logger } from '../logging/logger.ts';
 import { LOGGER } from '../tokens.ts';
+import { ApiError } from './api-error.ts';
 import { DatabaseErrorMapper, type ErrorResponse } from './database-error-mapper.ts';
 
 /** Turns every error into { code, message, requestId }. The reason for a 5xx goes only to the log. */
@@ -29,6 +30,7 @@ export class ErrorFilter implements ExceptionFilter {
 
 /** Errors that already have an HTTP status, such as an unknown route or a malformed body, keep it. */
 function httpResponse(error: unknown): ErrorResponse | undefined {
+  if (error instanceof ApiError) return { status: error.status, code: error.code, message: error.message };
   const status = error instanceof HttpException ? error.getStatus() : bodyParserStatus(error);
   if (status === undefined) return undefined;
   // Not the exception's own message, which can repeat what the caller sent.

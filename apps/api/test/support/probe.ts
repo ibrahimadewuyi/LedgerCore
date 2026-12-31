@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Injectable, Post } from '@nestjs/common';
 import { AuditService } from '../../src/audit/audit.service.ts';
+import { Public } from '../../src/auth/access-token.guard.ts';
 import { PrismaService } from '../../src/database/prisma.service.ts';
 import { type Tx, TransactionRunner } from '../../src/database/transaction-runner.ts';
 import { DatabaseErrorMapper } from '../../src/errors/database-error-mapper.ts';
@@ -73,17 +74,20 @@ export class ProbeService {
 export class ProbeController {
   constructor(private readonly probe: ProbeService) {}
 
+  @Public()
   @Post('transfers')
   transfer(@Body() request: TransferRequest) {
     return this.probe.transfer(request);
   }
 
   /** Passes the body on without validation, so a test can break any rule of the table. */
+  @Public()
   @Post('users')
   async user(@Body() data: { email: string; passwordHash: string }) {
     return { id: (await this.probe.prisma.user.create({ data })).id };
   }
 
+  @Public()
   @Get('read')
   async read() {
     return { users: await this.probe.countUsers() };

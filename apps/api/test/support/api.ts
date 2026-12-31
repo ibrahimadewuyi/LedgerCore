@@ -1,6 +1,7 @@
 // Starts the API: inside the test with extra controllers, or as the real compiled process.
 import { spawn } from 'node:child_process';
-import type { AddressInfo } from 'node:net';
+import { generateKeyPairSync } from 'node:crypto';
+import { type AddressInfo, createServer } from 'node:net';
 import { join } from 'node:path';
 import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { cleanEnv, ROOT } from '../../../../db/test/support/server.ts';
@@ -13,14 +14,32 @@ import { createLogger } from '../../src/logging/logger.ts';
 /** Nothing listens on port 1, so Redis is down unless a test starts one. */
 export const NO_REDIS = 'redis://127.0.0.1:1';
 
+const { privateKey } = generateKeyPairSync('ed25519');
+/** Signs the tokens of every API this file starts. */
+export const JWT = { privateKey, issuer: 'test-issuer', audience: 'test-audience' };
+export const JWT_VARIABLES = {
+  JWT_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
+  JWT_ISSUER: JWT.issuer,
+  JWT_AUDIENCE: JWT.audience,
+};
+
 export type LogLine = Record<string, unknown> & { level: string; msg: string };
 const parse = (text: string) => text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as LogLine);
 
 export interface Reply {
   status: number;
+  headers: Headers;
   requestId: string | null;
   body: Record<string, unknown>;
   text: string;
+}
+
+export interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  requestId?: string;
+  raw?: string;
+  headers?: Record<string, string>;
 }
 
 export class RunningApi {
@@ -35,21 +54,8 @@ export class RunningApi {
   logText = () => this.output.join('');
   logs = (msg?: string) => parse(this.logText()).filter((line) => msg === undefined || line.msg === msg);
 
-  async request(path: string, options: { body?: unknown; requestId?: string; raw?: string } = {}): Promise<Reply> {
-    const body = options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
-    const response = await fetch(this.url + path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: {
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
-        ...(options.requestId !== undefined && { 'X-Request-Id': options.requestId }),
-      },
-      body,
-    });
-    const text = await response.text();
-    return {
-      status: response.status, requestId: response.headers.get('x-request-id'), text,
-      body: JSON.parse(text) as Record<string, unknown>,
-    };
+  request(path: string, options: RequestOptions = {}): Promise<Reply> {
+    return send(this.url + path, options);
   }
 
   /**
@@ -62,6 +68,24 @@ export class RunningApi {
   }
 }
 
+export async function send(url: string, options: RequestOptions = {}): Promise<Reply> {
+  const body = options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
+  const response = await fetch(url, {
+    method: options.method ?? (body === undefined ? 'GET' : 'POST'),
+    headers: {
+      ...options.headers,
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+      ...(options.requestId !== undefined && { 'X-Request-Id': options.requestId }),
+    },
+    body,
+  });
+  const text = await response.text();
+  return {
+    status: response.status, headers: response.headers, requestId: response.headers.get('x-request-id'), text,
+    body: (text === '' ? {} : JSON.parse(text)) as Record<string, unknown>,
+  };
+}
+
 export async function startApi(
   databaseUrl: string,
   extra: Pick<ModuleMetadata, 'controllers' | 'providers'> = {},
@@ -69,7 +93,7 @@ export async function startApi(
 ): Promise<RunningApi> {
   const output: string[] = [];
   const logger = createLogger({ write: (line) => void output.push(line) });
-  const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl };
+  const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl, jwt: JWT };
   class TestModule {}
   const app = await createApp(
     { module: TestModule, imports: [AppModule.register(config, logger), DatabaseModule, AuditModule], ...extra },
@@ -87,7 +111,7 @@ export async function startApi(
  */
 export function spawnApi(variables: Record<string, string | undefined>) {
   const child = spawn(process.execPath, [join(ROOT, 'apps/api/dist/apps/api/src/main.js')], {
-    env: { ...cleanEnv(), ...variables },
+    env: { ...cleanEnv(), ...JWT_VARIABLES, ...variables },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const text = { stdout: '', stderr: '' };
@@ -115,6 +139,14 @@ export function spawnApi(variables: Record<string, string | undefined>) {
       return closed!.code;
     },
   };
+}
+
+export async function freePort(): Promise<number> {
+  const server = createServer().listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.on('listening', resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
 }
 
 /** Repeats until the condition holds, or fails after the deadline. */

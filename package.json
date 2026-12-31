@@ -17,6 +17,7 @@
     "audit:runtime": "npm audit --omit=dev --omit=optional --audit-level=high",
     "api:build": "npm run db:generate && tsc -p apps/api/tsconfig.build.json",
     "api:start": "node --env-file-if-exists=.env apps/api/dist/apps/api/src/main.js",
+    "api:generate-key": "node apps/api/scripts/generate-jwt-key.mts",
     "infra:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d --wait",
     "infra:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
     "db:provision": "node --env-file-if-exists=.env db/provision/cli.mts provision",

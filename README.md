@@ -18,7 +18,8 @@ npm run db:migrate        # creates the schema, as ledgercore_owner
 
 For a laptop, set `LEDGERCORE_ENV=development`. Generate each password with
 `openssl rand -hex 24`. Three URLs repeat a password from the same file: `MIGRATION_DATABASE_URL` the
-owner's, `API_DATABASE_URL` the API role's and `REDIS_URL` the Redis one. `.env` is ignored by git.
+owner's, `API_DATABASE_URL` the API role's and `REDIS_URL` the Redis one. `npm run api:generate-key` prints the line
+for `JWT_PRIVATE_KEY`. `.env` is ignored by git.
 
 PostgreSQL listens on `127.0.0.1:55432`, not 5432, because another PostgreSQL often uses that port.
 Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
@@ -44,16 +45,30 @@ curl -i http://127.0.0.1:3000/health/ready
 | `API_PORT` | The port to listen on |
 | `API_DATABASE_URL` | A `postgresql://` URL for `ledgercore_api` |
 | `REDIS_URL` | A `redis://` URL |
+| `JWT_PRIVATE_KEY` | The Ed25519 key that signs access tokens, from `npm run api:generate-key` |
+| `JWT_ISSUER`, `JWT_AUDIENCE` | Names written into each access token and required when it is checked |
 
-All five are required. The API stops at once, and names the problem, if one is missing or invalid or if the
+All are required. The API stops at once, and names the problem, if one is missing or invalid or if the
 database role or settings are wrong. If PostgreSQL is only unreachable, it starts and keeps trying.
 
 - `GET /health/live` passes while the process responds.
 - `GET /health/ready` passes when the database is usable and has this version's migration. Without Redis it
   still passes, and reports `degraded`. The reason for a failure is in the log, not in the response.
 
-Logs are JSON lines on standard output. They never contain a database error's text, only its SQLSTATE and
-constraint name.
+Every other route needs `Authorization: Bearer <access token>`, unless it is marked `@Public()`.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /auth/register` | Creates a user from `email` and `password`, which has 12 to 128 characters |
+| `POST /auth/login` | Returns an `accessToken` for 15 minutes and sets the refresh cookie |
+| `POST /auth/refresh` | Exchanges the cookie for a new access token and a new cookie. Each cookie works once |
+| `POST /auth/logout` | Ends this login. An access token already issued works until it expires |
+
+A `409` from refresh means that another request has just used the same cookie: try again after a second. The
+cookie is `Secure`, so some clients do not send it over plain `http`.
+
+Logs are JSON lines on standard output. They never contain passwords or tokens, or a
+database error's text, only its SQLSTATE and constraint name.
 
 ## Checks
 
