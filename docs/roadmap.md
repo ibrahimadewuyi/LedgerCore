@@ -109,6 +109,7 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 | Phase | Item |
 |---|---|
 | 4 | An operator-run command that creates the first admin |
+| 4 | Which proxy to trust for the caller's IP address, for rate limits, `audit_logs` and `refresh_tokens` |
 | 4, 8 | Apply ADR-022: admin actions check status and role in the database; moving money checks status in its transaction |
 | 11 | Posting times are transaction start times, so they can differ from commit order |
 | 13 | Grant `DELETE` on `idempotency_keys` with the cleanup job |

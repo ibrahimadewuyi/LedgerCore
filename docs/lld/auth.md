@@ -29,7 +29,7 @@ Out of scope: rate limits, role checks, creating the first admin and disabling u
 | `POST /auth/register` | `201` with the user's id and email | `400 VALIDATION_FAILED`, `409 EMAIL_TAKEN` |
 | `POST /auth/login` | `200` with an access token, and the refresh cookie | `400`, `401 INVALID_CREDENTIALS` |
 | `POST /auth/refresh` | `200` with an access token, and a new refresh cookie | `401 INVALID_REFRESH_TOKEN`, `409 REFRESH_ALREADY_USED` |
-| `POST /auth/logout` | `204` always, and the cookie is cleared | none |
+| `POST /auth/logout` | `204`, also for a missing or unknown token, and the cookie is cleared | `503` if PostgreSQL is down; the cookie stays, so logout can be repeated |
 
 **Known gap:** `409 EMAIL_TAKEN` tells anyone whether an email has an account. Closing it needs email verification, which is required before real users.
 
@@ -115,7 +115,7 @@ An unknown, expired or revoked token gets `401`. Reuse is checked before expiry,
 - **Why not `FOR UPDATE`.** It would make every insert that refers to the user wait, including transfers.
 - **Isolation:** these transactions need `READ COMMITTED`, so the read after the lock sees the latest rows. If phase 6 changes the default, they must ask for it explicitly.
 - **Time:** the 10 seconds are measured by the database's clock, not the API's, and at the moment of the check, not at the start of the transaction.
-- **Password hashing runs before the transaction,** so it holds no lock or connection. After locking, login checks that the user is still active and the hash is the one it verified.
+- **Password hashing runs before the transaction,** so it holds no lock or connection. After locking, login checks that the user is still active and the hash is the one it verified. If the hash has changed, login starts again once, from reading the user: another login may only have stored the same password with newer settings. If it changes a second time, the client gets `401`.
 
 ### How far the access token is trusted
 
@@ -132,12 +132,15 @@ This phase records these rules. The features that move money or serve admins app
 |---|---|
 | The reply with R2 is lost | The client still has R1: `409` for 10 seconds, then the family is revoked. The user logs in again. It is recorded as reuse although nobody stole anything |
 | Crash before `COMMIT` | Nothing changed; R1 still works |
+| Two logins while the Argon2id settings are being raised | Both succeed. The second one checks the password again, against the new hash |
 | Two registrations with one email | One `201`, one `409` |
 | Connection lost during `COMMIT` | `500`. A retry with the old token follows the first row |
 | The signing key is missing or invalid | The API does not start |
 | PostgreSQL is down | `503`. Reads that need only the token still pass the guard |
 
 ### Audit rows
+
+The IP address and user agent columns stay empty in this phase. Behind a proxy, the API would record the proxy's address, and audit rows cannot be corrected. Phase 4 decides which proxy to trust.
 
 | Event | Written with |
 |---|---|
@@ -167,6 +170,7 @@ This phase records these rules. The features that move money or serve admins app
 | A14 | Cookie attributes, and the cookie after `409` | As in section 3; not changed |
 | A15 | Passwords and tokens in rows, logs and responses | Nowhere, except the tokens given to their owner |
 | A16 | More password checks than the limit | Extra ones get `503`; health checks keep answering |
+| A17 | The hash changes while a login waits for the lock: same password with newer settings, and a different password | `200`; `401` with one audit row |
 
 A test disables a user as the database owner, because the API has no grant for it yet.
 
