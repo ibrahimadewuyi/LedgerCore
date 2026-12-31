@@ -108,9 +108,11 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 
 | Phase | Item |
 |---|---|
-| 4 | An operator-run command that creates the first admin |
-| 4 | Which proxy to trust for the caller's IP address, for rate limits, `audit_logs` and `refresh_tokens` |
-| 4, 8 | Apply ADR-022: admin actions check status and role in the database; moving money checks status in its transaction |
+| 5 | Opening an account locks the user row, then reads role and status (ADR-027) |
+| 5 | One shared wrapper for admin writes: it calls `requireActiveAdmin` after the locks and records the `DENIED` row after a rollback |
+| 5, 8, 9, 10 | Apply ADR-022: admin writes call `requireActiveAdmin` after their locks; moving money checks the customer's status in its transaction |
+| 6 | `requireActiveAdmin` refuses to run above `READ COMMITTED`; revisit it with OD-01 |
+| 9 | A type for the destination account of a transfer |
 | 11 | Posting times are transaction start times, so they can differ from commit order |
 | 13 | Grant `DELETE` on `idempotency_keys` with the cleanup job |
 | 13 | Remove expired refresh tokens, which also needs a `DELETE` grant |

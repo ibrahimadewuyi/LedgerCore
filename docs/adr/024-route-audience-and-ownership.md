@@ -12,7 +12,7 @@ A forgotten role on a deposit route lets a customer credit themselves. A forgott
 - A wrong role gets `403`.
 - `requireOwned` loads an account by id, compares the owner and returns an `OwnedAccount`. Functions that move money from an account accept only that type.
 - Someone else's account and a missing one get the same `404`. Both write a `DENIED` row, with the reason `NOT_OWNER` or `NOT_FOUND`.
-- Admin routes check role and status in the database in the guard. Admin writes check again inside the transaction, after their locks and without locking the user.
+- Admin routes need `ADMIN` in the token, and check role and status in the database in the guard. Admin writes check again inside the transaction, after their locks and without locking the user.
 
 ## Alternatives
 

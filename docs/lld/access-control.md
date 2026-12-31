@@ -79,15 +79,17 @@ classDiagram
 ```
 
 - **Guard order:** token, then limit, then role. The role check may query the database, so the limit comes first.
-- **`OwnedAccount`** holds only what never changes: id, owner and currency. The status is left out, because it may be out of date by the time the money moves. The ownership check can run before the transaction, because the owner of an account can never change.
+- **`OwnedAccount`** holds only what never changes: id, owner and currency. The status is left out, because it may be out of date by the time the money moves. The ownership check runs before the transaction, because the owner of an account can never change. Inside one, `requireOwned` always throws: it would take a second connection while holding the first.
 - **`ActiveAdmin`** will be required by every function that writes for an admin.
+- **Admin routes need `ADMIN` in both the token and the database.** A customer token from before `admin:grant` works for up to 15 minutes and cannot be revoked. If it was stolen, it must not become an admin token.
+- **An unmarked route that is called** gets `403` and a `DENIED` row with the reason `ROUTE_NOT_MARKED`, or `401` without a token.
 - **Lists** have no id to check, so they filter by the caller's `user_id`.
 - **A transfer's destination** may belong to anyone. Phase 9 gives it its own type.
 - **Marks go on each route,** not on a class. Two marks on one route also stop the start-up.
 
 ### The caller's address
 
-`TRUSTED_PROXIES` is required: a comma-separated list of addresses or networks, or `none`. The header is read from right to left, skipping listed proxies, and only if the TCP connection comes from one. A network that covers every address is refused.
+`TRUSTED_PROXIES` is required: a comma-separated list of addresses or networks, or `none`. The header is read from right to left, skipping listed proxies, and only if the TCP connection comes from one. A network that covers every address is refused, but two halves such as `0.0.0.0/1,128.0.0.0/1` are not noticed.
 
 If a trusted proxy sends something that is not an IP address, the API logs a warning and uses the TCP address. IPv6 callers are counted by /64 network; the full address is stored.
 
@@ -96,16 +98,16 @@ If a trusted proxy sends something that is not an IP address, the API logs a war
 - A counter starts at the first attempt and lasts 60 seconds. Setting it and its expiry is one atomic step, so a crash cannot leave a counter that never ends.
 - Every attempt counts, successful or not. Unknown emails count like real ones; otherwise a `429` would reveal who has an account.
 - **Login checks the IP address, then the pair, then the email, and stops at the first refusal.** If a refused attempt still counted against the email, one IP address could lock Ada out alone.
-- These checks run before the Argon2id check.
+- These checks run before the Argon2id check, and after validation. A malformed body gets `400` and is not counted, because it never reaches the password check.
 - Redis keys contain a SHA-256 of the email, because the typed text may be a password.
-- If Redis does not answer within 100 ms, it counts as down for that request.
+- If Redis does not answer within 100 ms, it counts as down for that counter, so a login waits at most about 300 ms. At most 1,000 commands wait for an answer; beyond that, Redis counts as down at once.
 - Memory holds at most 100,000 counters. When it is full, new subjects are refused until old counters end.
 
 ### Operator commands
 
 `npm run admin:grant -- <email>` and `npm run admin:revoke -- <email>` connect as `ledgercore_owner`, through `MIGRATION_DATABASE_URL`.
 
-- Grant refuses an unknown email, a disabled user and a user who has any account, open or closed.
+- Grant refuses an unknown email, a disabled user and a user who has any account, open or closed. Revoke also works for a disabled admin.
 - Both end the user's logins, so a stolen customer session cannot become an admin session.
 - Both write a `SUCCESS` row with actor `SYSTEM` in the same transaction.
 - Repeating a command changes nothing and says so.
@@ -142,7 +144,7 @@ sequenceDiagram
 
 - **The second admin check runs after the lock waits.** Right after `BEGIN`, the wait of up to 3 seconds would still be in the gap.
 - **It takes no lock,** as in ADR-022. In the last few milliseconds a write may still commit after the admin was disabled. It counts as having come first.
-- **This needs `READ COMMITTED`.** At a stricter level the check would see the snapshot from before the wait. Phase 6 must take this into account when it chooses the default.
+- **This needs `READ COMMITTED`.** At a stricter level the check would see the snapshot from before the wait, so `requireActiveAdmin` throws there and the client gets `500`. Phase 6 must take this into account when it chooses the default.
 - **Granting admin and opening an account** both start with `SELECT ... FOR NO KEY UPDATE` on the user, and read the role after getting the lock. Phase 5 must do this.
 
 Raced on PostgreSQL 18.7 with simplified tables, 31 December 2026:
@@ -179,6 +181,7 @@ Raced on PostgreSQL 18.7 with simplified tables, 31 December 2026:
 | B5 | An admin whose role was removed or who was disabled, with a valid token | `403` |
 | B6 | An admin disabled while a write waits for a lock | `403`, nothing written, one `DENIED` row |
 | B7 | Someone else's account, and one that does not exist | Identical responses, one row each with its own reason |
+| B7a | `requireOwned` inside an open transaction, for the caller's own account, someone else's and a missing one | Throws before any query, and writes no audit row |
 | B8 | A plain account passed where `OwnedAccount` is needed, and a caller where `ActiveAdmin` is needed | Does not compile |
 | B9 | Each limit in section 3 | The last allowed attempt passes, the next gets `429` with `Retry-After` |
 | B10 | One IP address keeps failing Ada's login | Ada can still log in from another address |
@@ -206,7 +209,7 @@ See also ADR-024 to ADR-027.
 
 ## 11. For later phases
 
-- **Phase 5:** opening an account locks the user row, then reads role and status.
+- **Phase 5:** opening an account locks the user row, then reads role and status. One shared wrapper for admin writes records the `DENIED` row after the rollback, so that no service can forget it.
 - **Phase 6:** the admin check inside a transaction needs `READ COMMITTED`, or a retry.
 - **Phases 8 and 10:** deposits and reversals call `requireActiveAdmin` after taking their locks.
 - **Phase 9:** a type for the destination account.
