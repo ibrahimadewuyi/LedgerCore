@@ -154,7 +154,7 @@ The IP address and user agent columns stay empty in this phase. Behind a proxy, 
 
 | ID | Case | Expected |
 |---|---|---|
-| A1 | Register, log in, refresh, log out | Works; the old refresh token is refused after logout |
+| A1 | Register, log in, refresh, log out | Works; the old refresh token is refused after logout. The access token from login and from refresh names the right user and role, for a customer and an admin |
 | A2 | Register with `role`, or a taken email in other letter case | `400`; `409` |
 | A3 | Two simultaneous registrations with one email | One `201`, one `409`, one user |
 | A4 | Unknown email, wrong password, disabled user | Identical responses, and each runs exactly one Argon2id check with the same settings |
@@ -168,7 +168,7 @@ The IP address and user agent columns stay empty in this phase. Behind a proxy, 
 | A12 | Every route without `@Public()` and without a token | `401` |
 | A13 | A new token's expiry | Equal to that of the one it replaced |
 | A14 | Cookie attributes, and the cookie after `409` | As in section 3; not changed |
-| A15 | Passwords and tokens in rows, logs and responses | Nowhere, except the tokens given to their owner |
+| A15 | Passwords and tokens in rows, logs and responses | Nowhere, except the tokens given to their owner. A password hash appears only in `users.password_hash` |
 | A16 | More password checks than the limit | Extra ones get `503`; health checks keep answering |
 | A17 | The hash changes while a login waits for the lock: same password with newer settings, and a different password | `200`; `401` with one audit row |
 
