@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AuditService } from '../audit/audit.service.ts';
 import type { Caller } from '../auth/access-tokens.ts';
 import { PrismaService } from '../database/prisma.service.ts';
+import { TransactionRunner } from '../database/transaction-runner.ts';
 import { ApiError, ValidationError } from '../errors/api-error.ts';
 
 declare const marker: unique symbol;
@@ -28,10 +29,16 @@ const ACCOUNT_ID = z.uuid();
 
 @Injectable()
 export class AccountAccess {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly transactions: TransactionRunner,
+  ) {}
 
-  /** Call this before the transaction. An account never changes owner, so the answer stays true. */
+  /**
+   * Call this before the transaction. An account never changes owner, so the answer stays true. Inside one it always
+   * throws: it would take a second connection while holding the first.
+   */
   async requireOwned(caller: Caller, id: string): Promise<OwnedAccount> {
+    this.transactions.assertNoneOpen('AccountAccess.requireOwned');
     if (!ACCOUNT_ID.safeParse(id).success) throw new ValidationError('The account id is not valid.');
     const account = await this.prisma.account.findUnique({ where: { id }, select: { id: true, userId: true, currency: true } });
     if (account?.userId === caller.userId) {

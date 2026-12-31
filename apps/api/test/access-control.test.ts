@@ -1,13 +1,16 @@
-// B1 to B7: who may call a route, whose account it is, and an admin who loses the role.
+// B1 to B7a: who may call a route, whose account it is, and an admin who loses the role.
 import { randomUUID } from 'node:crypto';
 import { Controller, Get, Post, type Type } from '@nestjs/common';
 import { jest } from '@jest/globals';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
 import { createUser, inTransaction, openAccount } from '../../../db/test/support/ledger.ts';
+import { AccountAccess, type OwnedAccount } from '../src/access-control/account-access.ts';
 import { AdminOnly, CustomerOnly, Public } from '../src/access-control/route-audience.ts';
 import { RouteAudienceCheck } from '../src/access-control/route-audience-check.ts';
 import { AccessTokens, type Caller } from '../src/auth/access-tokens.ts';
+import { CheckedPool } from '../src/database/checked-pool.ts';
+import { TransactionRunner } from '../src/database/transaction-runner.ts';
 import { ACCESS, FreezeService } from './support/access.ts';
 import { type Reply, type RunningApi, startApi } from './support/api.ts';
 import { untilWaiting } from './support/auth.ts';
@@ -240,6 +243,40 @@ describeWithDatabase('audiences and ownership', (db) => {
     }
     expect(replies[0]).toMatchObject({ status: 404, text: expect.stringContaining('"ACCOUNT_NOT_FOUND"') as unknown });
     expect(replies[1]).toEqual(replies[0]);
+  });
+
+  test.each<[string, (own: string) => string, 'OWN' | 'ACCOUNT_NOT_FOUND' | 'VALIDATION_FAILED']>([
+    ['the caller\'s own account', (own) => own, 'OWN'],
+    ['someone else\'s account', (own) => own, 'ACCOUNT_NOT_FOUND'],
+    ['a missing account', () => randomUUID(), 'ACCOUNT_NOT_FOUND'],
+    ['a malformed id', () => 'x', 'VALIDATION_FAILED'],
+  ])('B7a: requireOwned inside a transaction throws for %s, without a query or an audit row', async (_, idOf, outside) => {
+    const own = await openAccount(admin, ada.userId);
+    const [caller, id] = [outside === 'ACCOUNT_NOT_FOUND' ? bola : ada, idOf(own)];
+    const requireOwned = () =>
+      api.app.get(AccountAccess, { strict: false }).requireOwned(caller, id).catch((error: Error & { code?: string }) => error);
+    const auditCount = async () => (await admin.query<{ n: number }>('SELECT count(*)::int AS n FROM audit_logs')).rows[0].n;
+    const before = await auditCount();
+    const connect = jest.spyOn(CheckedPool.prototype, 'connect');
+    try {
+      const result = await api.app.get(TransactionRunner, { strict: false }).run(async (tx) => {
+        await tx.$queryRaw`SELECT 1`; // the transaction has its connection
+        connect.mockClear();
+        const answer = await requireOwned();
+        expect(connect).not.toHaveBeenCalled(); // any query outside the transaction needs another connection
+        return answer;
+      });
+      expect(result).toMatchObject({ message: 'AccountAccess.requireOwned was called inside an open transaction' });
+      expect(await auditCount()).toBe(before);
+
+      // Control: the same call after the transaction works as before, and its query is seen.
+      const after: OwnedAccount | { code?: string } = await requireOwned();
+      expect(after).toMatchObject(outside === 'OWN' ? { id: own, ownerId: ada.userId } : { code: outside });
+      expect(connect.mock.calls.length > 0).toBe(outside !== 'VALIDATION_FAILED');
+      expect(await auditCount()).toBe(before + (outside === 'ACCOUNT_NOT_FOUND' ? 1 : 0));
+    } finally {
+      connect.mockRestore();
+    }
   });
 
   test('a malformed account id gets 400 and no audit row', async () => {
