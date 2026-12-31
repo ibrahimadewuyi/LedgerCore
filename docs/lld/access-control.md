@@ -43,7 +43,7 @@ No new endpoints. Every route gets exactly one of `@Public()`, `@CustomerOnly()`
 
 ### Limits (OD-12)
 
-| What is counted | Per minute | If Redis is down |
+| What is counted | Per minute | If Redis is down or slow |
 |---|---|---|
 | Login: IP address and email together | 5 | Count in memory |
 | Login: email | 30 | Count in memory |
@@ -100,8 +100,10 @@ If a trusted proxy sends something that is not an IP address, the API logs a war
 - **Login checks the IP address, then the pair, then the email, and stops at the first refusal.** If a refused attempt still counted against the email, one IP address could lock Ada out alone.
 - These checks run before the Argon2id check, and after validation. A malformed body gets `400` and is not counted, because it never reaches the password check.
 - Redis keys contain a SHA-256 of the email, because the typed text may be a password.
-- If Redis does not answer within 100 ms, it counts as down for that counter, so a login waits at most about 300 ms. At most 1,000 commands wait for an answer; beyond that, Redis counts as down at once.
-- Memory holds at most 100,000 counters. When it is full, new subjects are refused until old counters end.
+- **Every attempt except a `GET` is counted in memory first, then in Redis, and the higher count decides.** A late answer does not mean that Redis did not count, so memory must already know the real number. The higher count also covers a Redis that comes back empty.
+- If both counts are over the limit, `Retry-After` follows the counter that ends last.
+- If Redis does not answer within 100 ms, memory decides alone for that counter, so a login waits at most about 300 ms. At most 1,000 commands wait for an answer; beyond that, Redis counts as down at once.
+- Memory holds at most 100,000 counters. When it is full, Redis decides alone for new subjects; if Redis does not answer either, they are refused until old counters end. Otherwise a flood of made-up emails could lock out real users while Redis works.
 
 ### Operator commands
 
@@ -160,8 +162,10 @@ Raced on PostgreSQL 18.7 with simplified tables, 31 December 2026:
 
 | Failure | Result |
 |---|---|
-| Redis stops or hangs | Counters start again from zero in memory. With 3 copies of the API, the real limits are up to three times as high |
-| Redis runs out of memory | It may drop counters early, so production must give it enough |
+| Redis stops, hangs or answers late | Each copy of the API decides from its own memory, which has counted every attempt it received. One copy keeps to the limit; with 3 copies, the real limits are up to three times as high |
+| Redis comes back empty, or drops counters because its memory is full | The same: each copy still has its own counts. Production must give Redis enough memory |
+| The API restarts while Redis is down | Its counters start again from zero |
+| Memory is full and Redis then fails or loses its counters | New subjects are refused while Redis fails. Subjects that only Redis counted start again from zero if it loses them |
 | Redis is down and a customer probes account ids | Reads are not limited, so neither are their `DENIED` rows. Accepted for the length of an outage |
 | An attacker with 6 or more IP addresses | Can block one user's login until about a minute after stopping |
 | Many addresses try a leaked list, one email each | Not stopped by these limits |
@@ -186,9 +190,11 @@ Raced on PostgreSQL 18.7 with simplified tables, 31 December 2026:
 | B9 | Each limit in section 3 | The last allowed attempt passes, the next gets `429` with `Retry-After` |
 | B10 | One IP address keeps failing Ada's login | Ada can still log in from another address |
 | B11 | Limits for unknown and real emails | Identical |
-| B12 | 50 simultaneous logins for one pair | Exactly 5 reach the password check |
+| B12 | 50 simultaneous logins for one pair | Exactly 5 reach the password check, also when some answers from Redis are late |
+| B12a | 5 attempts while Redis answers, then one whose answer is late | The late one gets `429` |
+| B12b | 5 attempts, then Redis loses its counters or comes back empty | The next attempt gets `429` |
 | B13 | Redis stopped, and Redis that accepts connections but does not answer | Login is still limited; reads work; no request waits longer than the timeout for each counter |
-| B14 | The memory limit is reached | New subjects get `429`; existing counters stay |
+| B14 | The memory limit is reached | Existing counters stay. New subjects: Redis decides alone; without it they get `429` |
 | B15 | A forged header: directly, through a proxy, and with `none` | The caller cannot change the counted or stored address |
 | B16 | Two IPv6 addresses in one /64 | Share a counter |
 | B17 | `admin:grant` and `admin:revoke`, each refusal, and a repeat | As in section 5; old refresh tokens stop working |
@@ -204,6 +210,8 @@ See also ADR-024 to ADR-027.
 
 - **Row-level security:** it cannot tell "not yours" from "does not exist", and needs the caller set in every transaction.
 - **A limit declared on each route:** one that is forgotten is a hole. `GET` or not is always known.
+- **Memory only after a timeout, starting from zero:** the first version. Late answers let up to 10 logins through instead of 5, and B12 failed now and then.
+- **A longer timeout:** late answers become rarer, not harmless, and every login waits longer when Redis hangs.
 - **A sliding window:** smoother, but keeps more in Redis for little gain at these numbers.
 - **A database trigger that refuses accounts for admins:** it would need the same lock, and phase 5 has only one place that opens accounts.
 
