@@ -1,8 +1,9 @@
 // A1 to A3, A6, A9, A13 and A14: registration, login and the life of a refresh token.
-import { randomUUID } from 'node:crypto';
+import { createPublicKey, randomUUID } from 'node:crypto';
+import { jwtVerify } from 'jose';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
-import { type RunningApi, startApi } from './support/api.ts';
+import { JWT, type RunningApi, startApi } from './support/api.ts';
 import { AuthClient, PASSWORD, race, TokenTable } from './support/auth.ts';
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
@@ -58,6 +59,21 @@ describeWithDatabase('registration, login, refresh and logout', (db) => {
     expect(await auditOf(`${id}-2`)).toEqual([{ ...byUser, action: 'auth.login', metadata: {} }]);
     expect(await auditOf(`${id}-3`)).toEqual([]);
     expect(await auditOf(`${id}-4`)).toEqual([{ ...byUser, action: 'auth.logout', metadata: { familyId: old.family_id } }]);
+  });
+
+  test.each(['CUSTOMER', 'ADMIN'])('A1: the access tokens from login and from refresh name the user and the role %s', async (role) => {
+    const user = await auth.newUser();
+    // The API has no grant to change a role, so the database owner does it.
+    if (role === 'ADMIN') await owner.query(`UPDATE users SET role = 'ADMIN' WHERE id = $1`, [user.id]);
+    const login = await auth.login(user.email);
+    const refreshed = await auth.refresh(login.refreshToken);
+    const named = await Promise.all([login, refreshed].map(async ({ body }) => {
+      const { payload } = await jwtVerify(body.accessToken as string, createPublicKey(JWT.privateKey), {
+        algorithms: ['EdDSA'], issuer: JWT.issuer, audience: JWT.audience,
+      });
+      return { sub: payload.sub, role: payload.role };
+    }));
+    expect({ login: named[0], refresh: named[1] }).toEqual({ login: { sub: user.id, role }, refresh: { sub: user.id, role } });
   });
 
   test('logout answers 204 without a cookie, with an unknown token and when repeated', async () => {

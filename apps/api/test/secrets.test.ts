@@ -10,14 +10,15 @@ describeWithDatabase('A15: passwords and tokens', (db) => {
   const found = (secrets: Map<string, string>, text: string) =>
     [...secrets].filter(([, value]) => text.includes(value)).map(([name]) => name);
 
-  /** Every row of every table, as text. */
-  async function allRows(admin: Client): Promise<string> {
+  /** Every row of every table, as text. `password_hash` can be left out of users, the only place where a hash belongs. */
+  async function allRows(admin: Client, { withoutPasswordHash = false } = {}): Promise<string> {
     const { rows: tables } = await admin.query<{ name: string }>(
       `SELECT quote_ident(table_name) AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
     );
     const texts: string[] = [];
     for (const { name } of tables) {
-      const { rows } = await admin.query<{ row: string }>(`SELECT row_to_json(t)::text AS row FROM ${name} t`);
+      const row = withoutPasswordHash && name === 'users' ? `to_jsonb(t) - 'password_hash'` : 'to_jsonb(t)';
+      const { rows } = await admin.query<{ row: string }>(`SELECT (${row})::text AS row FROM ${name} t`);
       texts.push(...rows.map(({ row }) => row));
     }
     return texts.join('\n');
@@ -89,6 +90,8 @@ describeWithDatabase('A15: passwords and tokens', (db) => {
       const withHashes = new Map([...secrets, ...hashes.map((row, i): [string, string] => [`hash ${i}`, row.password_hash])]);
 
       expect(found(secrets, rows)).toEqual([]);
+      const outsidePasswordHash = await allRows(admin, { withoutPasswordHash: true });
+      expect(found(withHashes, outsidePasswordHash)).toEqual([]);
       expect(found(withHashes, api.output())).toEqual([]);
       const owners: Reply[] = [login, refreshed, other];
       for (const reply of replies) {
@@ -102,15 +105,18 @@ describeWithDatabase('A15: passwords and tokens', (db) => {
       // Controls: the search covers these rows and this output, and finds a secret that is there.
       expect(rows).toContain(hashes[0].password_hash);
       expect(rows).toContain('UNKNOWN_EMAIL');
+      expect(outsidePasswordHash).toContain(user.email); // the rest of users is still searched
       expect(api.logs('refresh refused').map((line) => line.reason)).toEqual(['used recently', 'reused']);
       expect(api.logs('request failed').map((line) => line.status)).toEqual([500, 500]);
-      await admin.query('BEGIN');
-      await admin.query(
-        `INSERT INTO audit_logs (actor_type, action, resource_type, outcome, metadata) VALUES ('SYSTEM', 'x', 'x', 'SUCCESS', $1)`,
-        [{ leaked: login.refreshToken }],
-      );
-      expect(found(secrets, await allRows(admin))).toEqual(['refresh token of login']);
-      await admin.query('ROLLBACK');
+      for (const [name, leaked] of [['refresh token of login', login.refreshToken], ['hash 0', hashes[0].password_hash]]) {
+        await admin.query('BEGIN');
+        await admin.query(
+          `INSERT INTO audit_logs (actor_type, action, resource_type, outcome, metadata) VALUES ('SYSTEM', 'x', 'x', 'SUCCESS', $1)`,
+          [{ leaked }],
+        );
+        expect(found(withHashes, await allRows(admin, { withoutPasswordHash: true }))).toEqual([name]);
+        await admin.query('ROLLBACK');
+      }
       for (const [name, value] of withHashes) expect(found(withHashes, `${api.output()}{"leaked":"${value}"}`)).toEqual([name]);
     }
   });
