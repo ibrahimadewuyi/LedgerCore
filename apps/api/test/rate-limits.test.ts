@@ -27,6 +27,7 @@ const { AuthClient, during, PASSWORD, someAddress, TokenTable } = await import('
 const { AccessTokens } = await import('../src/auth/access-tokens.ts');
 const { LIMITS } = await import('../src/rate-limit/limits.ts');
 const { MEMORY_CAPACITY, MemoryCounters } = await import('../src/rate-limit/memory-counters.ts');
+const { RedisService } = await import('../src/redis/redis.service.ts');
 const { RateLimiter } = await import('../src/rate-limit/rate-limiter.ts');
 
 const LIMITED = { status: 429, body: { code: 'RATE_LIMITED' } };
@@ -165,6 +166,31 @@ describeWithDatabase('rate limits', (db) => {
       expect((await auth.register({ email: someEmail(), password: PASSWORD })).status).toBe(201);
     });
 
+    test('failed registrations count too: a taken email gives 409 ten times, then 429', async () => {
+      const [address, { email }] = [someAddress(), await auth.newUser()];
+      await expectLimit(api, 10, 409, () => auth.from(address).register({ email, password: PASSWORD }));
+      expect(await auth.from(address).register({ email: someEmail(), password: PASSWORD })).toMatchObject(LIMITED);
+    });
+
+    test('malformed logins get 400 and are not counted', async () => {
+      const [address, email] = [someAddress(), someEmail()];
+      const invalid = [JSON.stringify({ email }), JSON.stringify({ email, password: PASSWORD, extra: 1 })];
+      const bodies = [`{"email":"${email}"`, ...Array.from({ length: 61 }, (_, i) => invalid[i % 2])]; // more than any limit
+      for (const raw of bodies) {
+        const reply = await api.request('/auth/login', { raw, headers: { 'X-Forwarded-For': address } });
+        expect(reply.status).toBe(400);
+      }
+      await expectLimit(api, 5, 401, () => auth.from(address).login(email));
+    });
+
+    test('logout has no limit', async () => {
+      const [address, { id, email }] = [someAddress(), await auth.newUser()];
+      const token = await auth.newSession(email);
+      // The token still names the user after the first logout, so a limit per user or per address would show.
+      for (let i = 0; i < 65; i++) expect((await auth.from(address).logout(token)).status).toBe(204);
+      expect(await new TokenTable(admin).live(id)).toEqual([]);
+    });
+
     test('B9 and B20: refresh, 30 for one user; the 429 changes neither the cookie nor the token', async () => {
       const [user, other] = [await auth.newUser(), await auth.newUser()];
       let token = await auth.newSession(user.email);
@@ -299,6 +325,25 @@ describeWithDatabase('rate limits', (db) => {
     });
   });
 
+  test('the counter and its expiry reach Redis as one script', async () => {
+    const [address, monitor, lines] = [someAddress(), redis.duplicate(), [] as string[]];
+    monitor.on('error', () => undefined);
+    await monitor.connect();
+    try {
+      await monitor.monitor((line) => void lines.push(line));
+      const key = `rate:login-address:${address}`;
+      await clientOf(apis.Redis).from(address).login(someEmail());
+      const commands = () => lines.filter((line) => line.includes(key));
+      await eventually('Redis reports the commands', () => commands().length >= 4);
+      const names = (part: string[]) => part.map((line) => /\] "(\w+)"/.exec(line)?.[1].toUpperCase());
+      const inScript = (line: string) => / lua\] /.test(line);
+      expect(names(commands().filter((line) => !inScript(line)))).toEqual(['EVAL']);
+      expect(names(commands().filter(inScript))).toEqual(['INCR', 'PEXPIRE', 'PTTL']);
+    } finally {
+      monitor.destroy();
+    }
+  });
+
   describe('counting in memory and in Redis', () => {
     let proxy: RedisProxy;
     let api: RunningApi;
@@ -424,6 +469,20 @@ describeWithDatabase('rate limits', (db) => {
           clock.mockRestore();
         }
       });
+    });
+
+    test('at most 1,000 commands wait for Redis; the next ones fail at once and are not sent', async () => {
+      const [counters, key] = [api.app.get(RedisService, { strict: false }), `rate:test:${randomUUID()}`];
+      proxy.holdAfter(0);
+      const settled: unknown[] = [];
+      const all = Array.from({ length: 1_200 }, () => counters.count(key, 60_000).then((counter) => settled.push(counter)));
+      // Runs before any timer, so none of these can be a timeout.
+      const atOnce = await new Promise((resolve) => setImmediate(() => resolve(settled.length)));
+      expect(atOnce).toBe(200);
+      await Promise.all(all);
+      expect(settled.filter((counter) => counter !== undefined)).toEqual([]);
+      proxy.release();
+      await eventually('Redis has counted those that were sent', async () => (await redis.get(key)) === '1000');
     });
 
     test('B14: when memory is full, Redis decides alone for new subjects, and existing counters stay; GET uses no memory', async () => {

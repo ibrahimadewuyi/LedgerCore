@@ -11,7 +11,7 @@ import { RouteAudienceCheck } from '../src/access-control/route-audience-check.t
 import { AccessTokens, type Caller } from '../src/auth/access-tokens.ts';
 import { CheckedPool } from '../src/database/checked-pool.ts';
 import { TransactionRunner } from '../src/database/transaction-runner.ts';
-import { ACCESS, FreezeService } from './support/access.ts';
+import { ACCESS, AccessController, FreezeService } from './support/access.ts';
 import { type Reply, type RunningApi, startApi } from './support/api.ts';
 import { untilWaiting } from './support/auth.ts';
 
@@ -89,6 +89,23 @@ test('B3: every route has the audience on the list', async () => {
       route ? Object.keys(route.methods).map((method) => `${method.toUpperCase()} ${route.path}`) : []);
     expect(callable.sort()).toEqual(checked.map(([name]) => name).sort());
   } finally {
+    await api.close();
+  }
+});
+
+test('without PostgreSQL, admin routes give 503 and do nothing', async () => {
+  const api = await startApi(NO_DATABASE, ACCESS);
+  const freeze = jest.spyOn(api.app.get(FreezeService), 'freeze');
+  const read = jest.spyOn(AccessController.prototype, 'adminRead');
+  try {
+    const token = await api.app.get(AccessTokens, { strict: false }).sign({ userId: randomUUID(), role: 'ADMIN' });
+    const headers = { Authorization: `Bearer ${token}` };
+    for (const [method, path] of [['GET', '/access/admin'], ['POST', `/access/admin/accounts/${randomUUID()}/freeze`]]) {
+      expect(await api.request(path, { method, headers })).toMatchObject({ status: 503, body: { code: 'SERVICE_UNAVAILABLE' } });
+    }
+    expect([freeze.mock.calls, read.mock.calls]).toEqual([[], []]);
+  } finally {
+    read.mockRestore(); // the mock has no marks, so it would break the API of the next tests
     await api.close();
   }
 });
