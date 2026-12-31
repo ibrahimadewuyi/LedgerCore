@@ -74,7 +74,9 @@ A `409` from refresh means that another request has just used the same cookie: t
 cookie is `Secure`, so some clients do not send it over plain `http`.
 
 Too many requests give `429` with `Retry-After`. The limits per minute are constants in
-`apps/api/src/rate-limit/limits.ts`. They are counted in Redis, or in the API's own memory while Redis is down. In
+`apps/api/src/rate-limit/limits.ts`. Reads are counted in Redis only, and are
+allowed while it is down or slow. Everything else is counted in the API's own memory and in Redis, and the higher count
+decides. Without Redis, each copy of the API keeps the limits alone, so several copies allow more in total. In
 production, give Redis enough memory: when it is full, it may drop counters early.
 
 ### Admins

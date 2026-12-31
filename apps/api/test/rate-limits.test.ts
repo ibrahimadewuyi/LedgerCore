@@ -1,4 +1,4 @@
-// B9 to B14 and B20: every limit, with the counters in Redis and in memory. The numbers are the LLD's, not the
+// B9 to B14 and B20: every limit, with Redis and in memory alone. The numbers are the LLD's, not the
 // code's, so that changing the code fails here. This file starts its own Redis, because it stops it.
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
@@ -10,6 +10,7 @@ import { describeWithDatabase } from '../../../db/test/support/database.ts';
 import { TestServer } from '../../../db/test/support/server.ts';
 import type { Reply, RunningApi } from './support/api.ts';
 import type { AuthClient as Auth, AuthReply } from './support/auth.ts';
+import { RedisProxy } from './support/redis-proxy.ts';
 
 let passwordChecks = 0;
 // Before the API is imported, so that it gets this function. The checks themselves are real.
@@ -21,7 +22,7 @@ jest.unstable_mockModule('@node-rs/argon2', () => ({
   },
 }));
 const { ACCESS } = await import('./support/access.ts');
-const { eventually, NO_REDIS, startApi } = await import('./support/api.ts');
+const { eventually, freePort, NO_REDIS, startApi } = await import('./support/api.ts');
 const { AuthClient, during, PASSWORD, someAddress, TokenTable } = await import('./support/auth.ts');
 const { AccessTokens } = await import('../src/auth/access-tokens.ts');
 const { LIMITS } = await import('../src/rate-limit/limits.ts');
@@ -30,6 +31,11 @@ const { RateLimiter } = await import('../src/rate-limit/rate-limiter.ts');
 
 const LIMITED = { status: 429, body: { code: 'RATE_LIMITED' } };
 const someEmail = () => `${randomUUID()}@example.test`;
+/** Moves the clock of the API's memory counters forward. Redis has its own clock. */
+const moveMemoryClock = (milliseconds: number) => {
+  const now = performance.now.bind(performance);
+  return jest.spyOn(performance, 'now').mockImplementation(() => now() + milliseconds);
+};
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 describe('MemoryCounters', () => {
@@ -66,12 +72,17 @@ describeWithDatabase('rate limits', (db) => {
   let admin: Client;
   let owner: Client;
   let redis: ReturnType<typeof createClient>;
+  let redisPort = 0;
+  let redisUrl = (port: number) => String(port);
   const apis: Record<string, RunningApi> = {};
   beforeAll(async () => {
     [admin, owner] = [await db.connect(), await db.connect('ledgercore_owner')];
+    // Docker would choose a new port at each start, and the API could not follow.
+    redisPort = await freePort();
+    server.env.REDIS_HOST_PORT = String(redisPort);
     await server.compose('up', '-d', '--wait', 'redis');
-    const port = (await server.compose('port', 'redis', '6379')).trim().split(':').pop();
-    const url = `redis://:${server.env.REDIS_PASSWORD}@127.0.0.1:${port}`;
+    redisUrl = (port) => `redis://:${server.env.REDIS_PASSWORD}@127.0.0.1:${port}`;
+    const url = redisUrl(redisPort);
     redis = createClient({ url, socket: { reconnectStrategy: false } });
     redis.on('error', () => undefined); // the tests stop it
     await redis.connect();
@@ -241,16 +252,21 @@ describeWithDatabase('rate limits', (db) => {
       const left = await redis.pTTL(key);
       expect(left).toBeGreaterThan(50_000);
       expect(left).toBeLessThanOrEqual(60_000);
-      // Instead of waiting a minute, move the end closer, as time would.
+      // Instead of waiting a minute, move the end closer, as time would: in Redis and in the API's memory.
       await redis.pExpire(key, 3_000);
-      for (let i = 0; i < 4; i++) expect((await auth.from(address).login(email)).status).toBe(401);
-      const refused = await auth.from(address).login(email);
-      expect(refused).toMatchObject(LIMITED);
-      expect(Number(refused.headers.get('retry-after'))).toBeLessThanOrEqual(3);
-      await eventually('the counter ends', async () => (await redis.exists(key)) === 0);
-      expect((await auth.from(address).login(email)).status).toBe(401);
-      expect(await redis.get(key)).toBe('1');
-      expect(await redis.pTTL(key)).toBeGreaterThan(50_000);
+      const clock = moveMemoryClock(57_000);
+      try {
+        for (let i = 0; i < 4; i++) expect((await auth.from(address).login(email)).status).toBe(401);
+        const refused = await auth.from(address).login(email);
+        expect(refused).toMatchObject(LIMITED);
+        expect(Number(refused.headers.get('retry-after'))).toBeLessThanOrEqual(3);
+        await eventually('the counter ends', async () => (await redis.exists(key)) === 0);
+        expect((await auth.from(address).login(email)).status).toBe(401);
+        expect(await redis.get(key)).toBe('1');
+        expect(await redis.pTTL(key)).toBeGreaterThan(50_000);
+      } finally {
+        clock.mockRestore();
+      }
     });
 
     test('a refused login counts against no later counter, and no key holds the typed email', async () => {
@@ -283,6 +299,185 @@ describeWithDatabase('rate limits', (db) => {
     });
   });
 
+  describe('counting in memory and in Redis', () => {
+    let proxy: RedisProxy;
+    let api: RunningApi;
+    let auth: Auth;
+    // A second copy of the API, whose connection to Redis the tests control.
+    beforeAll(async () => {
+      proxy = await RedisProxy.start(redisPort);
+      api = await startApi(db.server.url('ledgercore_api', db.name), ACCESS, redisUrl(proxy.port));
+      auth = clientOf(api);
+      await redisIsUp(api);
+    });
+    afterEach(() => proxy.release());
+    afterAll(async () => {
+      await api?.close();
+      proxy?.close();
+    });
+    const redisIsUp = (of: RunningApi) =>
+      eventually('the API reaches Redis', async () => (await of.request('/health/ready')).body.redis === 'ok');
+    const redisIsDown = (of: RunningApi) =>
+      eventually('the API notices', async () => (await of.request('/health/ready')).body.redis === 'degraded');
+    const pairKey = (address: string, email: string) => `rate:login-address-email:${address}:${sha256(email)}`;
+    const retryAfter = (reply: Reply) => Number(reply.headers.get('retry-after'));
+    async function fail(from: Auth, email: string, times: number) {
+      for (let i = 0; i < times; i++) expect((await from.login(email)).status).toBe(401);
+    }
+
+    test.each([0, 3, 5])('B12: of 50 simultaneous logins, exactly 5 reach the password check when only %i counts of the pair arrive in time', async (inTime) => {
+      const [{ email }, address] = [await auth.newUser(), someAddress()];
+      passwordChecks = 0;
+      proxy.holdAfter(50 + inTime); // the 50 counts of the address come first
+      const replies = await Promise.all(Array.from({ length: 50 }, () => auth.from(address).login(email, 'wrong password')));
+      expect(proxy.held).toBe(true); // so some answers were really late
+      expect(passwordChecks).toBe(5);
+      expect(replies.map((reply) => reply.status).sort()).toEqual([...Array<number>(5).fill(401), ...Array<number>(45).fill(429)]);
+      proxy.release();
+      // Redis had counted them all, although the API did not know.
+      await eventually('Redis has counted', async () => (await redis.get(pairKey(address, email))) === '50');
+    });
+
+    test('B12a: after 5 attempts answered by Redis, one whose answer is late gets 429', async () => {
+      const [address, email] = [someAddress(), someEmail()];
+      await fail(auth.from(address), email, 5);
+      expect(await redis.get(pairKey(address, email))).toBe('5');
+      proxy.holdAfter(1); // the address in time, the pair late
+      expect(await auth.from(address).login(email)).toMatchObject(LIMITED);
+      expect(proxy.held).toBe(true);
+    });
+
+    test('B12b: after 5 attempts, deleted counters in Redis do not give new ones', async () => {
+      const [address, email] = [someAddress(), someEmail()];
+      await fail(auth.from(address), email, 5);
+      expect(await redis.del(pairKey(address, email))).toBe(1);
+      expect(await auth.from(address).login(email)).toMatchObject(LIMITED);
+      expect(await redis.get(pairKey(address, email))).toBe('1'); // it was still counted there
+    });
+
+    test('B12b: attempts before and while Redis is down still count when it comes back empty', async () => {
+      const [address, email] = [someAddress(), someEmail()];
+      await fail(auth.from(address), email, 3);
+      await server.compose('stop', 'redis');
+      await redisIsDown(api);
+      await fail(auth.from(address), email, 2);
+      await server.compose('up', '-d', '--wait', 'redis');
+      await redis.connect(); // this client does not reconnect by itself
+      await Promise.all([redisIsUp(api), redisIsUp(apis.Redis)]);
+      expect(await redis.dbSize()).toBe(0);
+      expect(await auth.from(address).login(email)).toMatchObject(LIMITED);
+      expect(await redis.get(pairKey(address, email))).toBe('1');
+    });
+
+    test('two copies of the API share a limit, although neither has seen all attempts', async () => {
+      const [address, email] = [someAddress(), someEmail()];
+      const other = clientOf(apis.Redis);
+      await fail(auth.from(address), email, 3);
+      await fail(other.from(address), email, 2);
+      expect(await auth.from(address).login(email)).toMatchObject(LIMITED);
+      expect(await other.from(address).login(email)).toMatchObject(LIMITED);
+    });
+
+    describe('Retry-After', () => {
+      /** An address and email over the limit in both. Memory ends in about a minute. */
+      async function overInBoth() {
+        const [address, email] = [someAddress(), someEmail()];
+        await fail(auth.from(address), email, 5);
+        expect(retryAfter(await auth.from(address).login(email))).toBeGreaterThan(50);
+        return { attempt: () => auth.from(address).login(email), key: pairKey(address, email) };
+      }
+
+      test('follows memory if that ends last', async () => {
+        const { attempt, key } = await overInBoth();
+        await redis.pExpire(key, 20_000);
+        expect(retryAfter(await attempt())).toBeGreaterThan(50);
+      });
+
+      test('follows Redis if that ends last', async () => {
+        const { attempt } = await overInBoth();
+        const clock = moveMemoryClock(40_000);
+        try {
+          expect(retryAfter(await attempt())).toBeGreaterThan(50);
+          // Control: memory really ends earlier, and without Redis it decides.
+          proxy.holdAfter(0);
+          expect(retryAfter(await attempt())).toBeLessThanOrEqual(20);
+        } finally {
+          clock.mockRestore();
+        }
+      });
+
+      test('ignores a counter that is not over the limit', async () => {
+        const [address, email] = [someAddress(), someEmail()];
+        await redis.set(pairKey(address, email), 5, { expiration: { type: 'PX', value: 20_000 } });
+        const byRedis = await auth.from(address).login(email); // the first in memory, for a minute
+        expect(byRedis).toMatchObject(LIMITED);
+        expect(retryAfter(byRedis)).toBeLessThanOrEqual(20);
+
+        const { attempt, key } = await overInBoth();
+        const clock = moveMemoryClock(40_000);
+        try {
+          await redis.set(key, 1, { expiration: { type: 'PX', value: 60_000 } });
+          const byMemory = await attempt();
+          expect(byMemory).toMatchObject(LIMITED);
+          expect(retryAfter(byMemory)).toBeLessThanOrEqual(20);
+        } finally {
+          clock.mockRestore();
+        }
+      });
+    });
+
+    test('B14: when memory is full, Redis decides alone for new subjects, and existing counters stay; GET uses no memory', async () => {
+      const link = await RedisProxy.start(redisPort);
+      const full = await startApi(db.server.url('ledgercore_api', db.name), ACCESS, redisUrl(link.port));
+      try {
+        await redisIsUp(full);
+        const client = clientOf(full);
+        const read = async () => (await (await callerOf(full, randomUUID()))('GET')).status;
+        const [address, email, early] = [someAddress(), someEmail(), await callerOf(full, randomUUID())];
+        await fail(client.from(address), email, 1);
+        expect((await early('POST')).status).toBe(200);
+        for (let i = 0; i < 20; i++) expect(await read()).toBe(200);
+
+        link.disconnect(); // so that filling needs no 100,000 answers
+        await redisIsDown(full);
+        for (let i = 0; i < 20; i++) expect(await read()).toBe(200);
+        const limiter = full.app.get(RateLimiter, { strict: false });
+        let added = 0;
+        const fill = async () => {
+          for (; added <= MEMORY_CAPACITY; added++) await limiter.take(LIMITS.otherByUser, `filler-${added}`);
+        };
+        await expect(fill()).rejects.toMatchObject({ status: 429 });
+        // The login used three counters and the POST one. The 40 users who only read used none.
+        expect(added).toBe(100_000 - 4);
+        const refused = someEmail();
+        expect(await client.login(refused)).toMatchObject(LIMITED);
+
+        link.reconnect();
+        await redisIsUp(full);
+        const [newAddress, newEmail] = [someAddress(), someEmail()];
+        await fail(client.from(newAddress), newEmail, 5);
+        const limited = await client.from(newAddress).login(newEmail);
+        expect(limited).toMatchObject(LIMITED);
+        expect(await redis.get(pairKey(newAddress, newEmail))).toBe('6');
+        expect(retryAfter(limited)).toBeGreaterThan(30); // from Redis: the oldest counter in memory ends earlier
+        expect((await client.login(refused)).status).toBe(401);
+        // Existing counters still count in memory, also after Redis has lost them.
+        await fail(client.from(address), email, 4);
+        await redis.del(pairKey(address, email));
+        expect(await client.from(address).login(email)).toMatchObject(LIMITED);
+
+        link.disconnect();
+        await redisIsDown(full);
+        expect(await client.login(someEmail())).toMatchObject(LIMITED);
+        for (let i = 0; i < 29; i++) expect((await early('POST')).status).toBe(200);
+        expect(await early('POST')).toMatchObject(LIMITED);
+      } finally {
+        await full.close();
+        link.close();
+      }
+    });
+  });
+
   describe('B13: Redis fails', () => {
     /** Reads work, and login and other writes are still limited. No request takes much longer than 100 ms for each counter. */
     async function expectFallback(api: RunningApi) {
@@ -308,7 +503,8 @@ describeWithDatabase('rate limits', (db) => {
       expect(api.logs('Redis is unavailable').length).toBeGreaterThan(0);
     }
 
-    test('it accepts connections but never answers', async () => {
+    // Its client never becomes ready, so nothing is sent and no timeout is involved. The next test covers the timeout.
+    test('it accepts connections but never completes the handshake, so it is down from the start', async () => {
       const sockets = new Set<Socket>();
       const silent: Server = createServer((socket) => void sockets.add(socket.on('error', () => undefined).resume())).listen(0, '127.0.0.1');
       await new Promise((resolve) => silent.on('listening', resolve));
@@ -327,6 +523,7 @@ describeWithDatabase('rate limits', (db) => {
       }
     });
 
+    // Commands are sent and never answered, so each one ends with the 100 ms timeout.
     test('it stops answering while connected, and is used again once it answers', async () => {
       const api = apis.Redis;
       await server.compose('pause', 'redis');
