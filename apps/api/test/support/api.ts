@@ -5,6 +5,7 @@ import { type AddressInfo, createServer } from 'node:net';
 import { join } from 'node:path';
 import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { cleanEnv, ROOT } from '../../../../db/test/support/server.ts';
+import { AccessControlModule } from '../../src/access-control/access-control.module.ts';
 import { AppModule } from '../../src/app.module.ts';
 import { AuditModule } from '../../src/audit/audit.module.ts';
 import { createApp } from '../../src/create-app.ts';
@@ -105,7 +106,7 @@ export async function startApi(
   const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl, trustedProxies, jwt: JWT };
   class TestModule {}
   const app = await createApp(
-    { module: TestModule, imports: [AppModule.register(config, logger), DatabaseModule, AuditModule], ...extra },
+    { module: TestModule, imports: [AppModule.register(config, logger), DatabaseModule, AuditModule, AccessControlModule], ...extra },
     config,
     logger,
   );

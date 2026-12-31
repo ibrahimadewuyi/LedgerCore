@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { Controller, Get, Res } from '@nestjs/common';
-import { Public } from '../auth/access-token.guard.ts';
+import { Public } from '../access-control/route-audience.ts';
 import { type Readiness, ReadinessService } from './readiness.service.ts';
 
 @Controller('health')

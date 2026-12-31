@@ -2,18 +2,20 @@
 import { createPublicKey, generateKeyPairSync, type KeyObject, randomUUID } from 'node:crypto';
 import { Controller, Get, Post } from '@nestjs/common';
 import { decodeJwt, decodeProtectedHeader, type JWTPayload, SignJWT, UnsecuredJWT } from 'jose';
+import { CustomerOnly } from '../src/access-control/route-audience.ts';
 import { CurrentCaller } from '../src/auth/access-token.guard.ts';
 import { AccessTokens, type Caller } from '../src/auth/access-tokens.ts';
 import { JWT, type RunningApi, startApi } from './support/api.ts';
 import { AuthClient } from './support/auth.ts';
 
-/** Its author forgot to think about access, so it must be closed. */
-@Controller('forgotten')
-class ForgottenController {
+@Controller('closed')
+class ClosedController {
+  @CustomerOnly()
   @Get()
   read(@CurrentCaller() caller: Caller) {
     return caller;
   }
+  @CustomerOnly()
   @Post('nested/:id')
   write() {
     return { written: true };
@@ -29,12 +31,12 @@ describe('access tokens', () => {
   let api: RunningApi;
   const caller: Caller = { userId: randomUUID(), role: 'CUSTOMER' };
   beforeAll(async () => {
-    api = await startApi('postgresql://ledgercore_api:unused@127.0.0.1:1/ledgercore', { controllers: [ForgottenController] });
+    api = await startApi('postgresql://ledgercore_api:unused@127.0.0.1:1/ledgercore', { controllers: [ClosedController] });
   });
   afterAll(() => api.close());
 
   const read = (authorization?: string) =>
-    api.request('/forgotten', { headers: authorization === undefined ? {} : { Authorization: authorization } });
+    api.request('/closed', { headers: authorization === undefined ? {} : { Authorization: authorization } });
   const REFUSED = { status: 401, body: { code: 'UNAUTHORIZED' } };
 
   test('a signed token has the agreed claims for 15 minutes, and tells the route who is calling', async () => {
@@ -107,7 +109,7 @@ describe('access tokens', () => {
       (reply.status === 401 && reply.body.code === 'UNAUTHORIZED' ? closed : open).push(`${method} ${path}`);
     }
     expect(open.sort()).toEqual(PUBLIC_ROUTES);
-    expect(closed.sort()).toEqual(['GET /forgotten', 'POST /forgotten/nested/:id']);
+    expect(closed.sort()).toEqual(['GET /closed', 'POST /closed/nested/:id']);
   });
 
   test('without PostgreSQL the auth endpoints give 503 and leave the cookie alone', async () => {

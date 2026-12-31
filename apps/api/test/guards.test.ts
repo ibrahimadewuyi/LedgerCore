@@ -1,4 +1,4 @@
-// S6: the mistakes that the compiler and the linter must refuse.
+// S6 and B8: the mistakes that the compiler and the linter must refuse.
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import ts from 'typescript';
@@ -43,6 +43,45 @@ test.each([
   const errors = typeErrors(using(body));
   expect(errors).toHaveLength(1);
   expect(errors[0]).toMatch(/\[marker\]/);
+});
+
+const usingProof = (body: string) => `
+  import type { AccountAccess, OwnedAccount } from './access-control/account-access.ts';
+  import type { ActiveAdmin, RoleCheck } from './access-control/role-check.ts';
+  import type { Caller } from './auth/access-tokens.ts';
+  import type { Tx } from './database/transaction-runner.ts';
+  declare function debit(account: OwnedAccount): void;
+  declare function deposit(admin: ActiveAdmin): void;
+  export async function probe(access: AccountAccess, roles: RoleCheck, tx: Tx, caller: Caller) {
+    ${body}
+  }`;
+
+test('B8: the results of requireOwned and requireActiveAdmin are accepted', () => {
+  const body = `debit(await access.requireOwned(caller, 'x')); deposit(await roles.requireActiveAdmin(tx, caller));`;
+  expect(typeErrors(usingProof(body))).toEqual([]);
+});
+
+test.each([
+  ['a plain account where OwnedAccount is needed', `debit({ id: 'x', ownerId: caller.userId, currency: 'NGN' }); void access; void roles; void tx;`],
+  ['a caller where ActiveAdmin is needed', 'deposit(caller); void access; void roles; void tx;'],
+])('B8: %s does not compile', (_, body) => {
+  const errors = typeErrors(usingProof(body));
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toMatch(/\[marker\]/);
+});
+
+test('B8: the status of an OwnedAccount cannot be read, because it may be out of date', () => {
+  const errors = typeErrors(usingProof(`(await access.requireOwned(caller, 'x')).status; void roles; void tx; void debit; void deposit;`));
+  expect(errors).toEqual([expect.stringContaining("'status' does not exist")]);
+});
+
+test('a route\'s mark on a class does not compile', () => {
+  const marks = ['Public', 'CustomerOnly', 'AdminOnly'];
+  const code = (body: (mark: string) => string) =>
+    `import { ${marks.join(', ')} } from './access-control/route-audience.ts'; ${marks.map(body).join('\n')}`;
+  expect(typeErrors(code((mark) => `export class A${mark} { @${mark}() read() {} }`))).toEqual([]);
+  const errors = typeErrors(code((mark) => `@${mark}() export class A${mark} {}`));
+  expect(errors.filter((error) => error.includes('class decorator'))).toHaveLength(marks.length);
 });
 
 /** Lints this code as if it were the content of an existing file. */
