@@ -1,5 +1,5 @@
 // Calls the auth endpoints as a client, and arranges requests so that they really wait for each other.
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { inTransaction } from '../../../../db/test/support/ledger.ts';
 import { eventually, type Reply } from './api.ts';
@@ -15,8 +15,15 @@ export interface AuthReply extends Reply {
 
 type Request = (path: string, options: { method: 'POST'; body?: unknown; requestId?: string; headers?: Record<string, string> }) => Promise<Reply>;
 
+/** Like most people on the internet, somebody whose address nobody else in the test has. */
+export const someAddress = () => `100.${[0, 0, 0].map(() => randomInt(1, 255)).join('.')}`;
+
 export class AuthClient {
-  constructor(private readonly request: Request) {}
+  /** Without a fixed address, every request comes from another one, so no limit per address is reached. */
+  constructor(private readonly request: Request, private readonly address: () => string = someAddress) {}
+
+  /** The same client, calling from one address. */
+  from = (address: string) => new AuthClient(this.request, () => address);
 
   register = (body: unknown, requestId?: string) => this.post('register', { body, requestId });
   login = (email: string, password = PASSWORD, requestId?: string) => this.post('login', { body: { email, password }, requestId });
@@ -46,7 +53,9 @@ export class AuthClient {
 
   private async post(path: string, options: { body?: unknown; token?: string; requestId?: string }): Promise<AuthReply> {
     const { body, token, requestId } = options;
-    const headers: Record<string, string> = token === undefined ? {} : { Cookie: `other=1; refresh_token=${token}` };
+    const headers = {
+      'X-Forwarded-For': this.address(), ...(token !== undefined && { Cookie: `other=1; refresh_token=${token}` }),
+    };
     const reply = await this.request(`/auth/${path}`, { method: 'POST', body, requestId, headers });
     const setCookie = reply.headers.get('set-cookie');
     return { ...reply, setCookie, refreshToken: /^refresh_token=([^;]*)/.exec(setCookie ?? '')?.[1] ?? '' };

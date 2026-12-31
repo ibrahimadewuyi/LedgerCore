@@ -13,6 +13,7 @@ const VALID = {
   API_PORT: '3000',
   API_DATABASE_URL: 'postgresql://ledgercore_api:secret-value@127.0.0.1:5432/ledgercore',
   REDIS_URL: 'redis://:secret-value@127.0.0.1:6379',
+  TRUSTED_PROXIES: 'none',
   ...JWT_VARIABLES,
 };
 
@@ -28,7 +29,7 @@ test('complete settings are accepted, and no other variable is read', () => {
   expect(jwt).toEqual({ ...JWT, privateKey: expect.anything() as unknown });
   expect(jwt.privateKey.equals(JWT.privateKey)).toBe(true);
   expect(rest).toEqual({
-    environment: 'ci', host: '127.0.0.1', port: 3000, databaseUrl: VALID.API_DATABASE_URL, redisUrl: VALID.REDIS_URL,
+    environment: 'ci', host: '127.0.0.1', port: 3000, databaseUrl: VALID.API_DATABASE_URL, redisUrl: VALID.REDIS_URL, trustedProxies: [],
   });
   expect([...read].sort()).toEqual(Object.keys(VALID).sort());
 });
@@ -47,6 +48,18 @@ const invalid: [name: string, value: string | undefined][] = [
   ['API_DATABASE_URL', 'secret-not-a-url'],
   ['API_DATABASE_URL', 'mysql://secret-user@127.0.0.1/ledgercore'],
   ['REDIS_URL', 'http://secret-host'],
+  ['TRUSTED_PROXIES', 'secret-proxy'],
+  ['TRUSTED_PROXIES', 'loopback'],
+  ['TRUSTED_PROXIES', 'none,10.0.0.1'],
+  ['TRUSTED_PROXIES', '10.0.0.1,'],
+  ['TRUSTED_PROXIES', '10.0.0.1/33'],
+  ['TRUSTED_PROXIES', '10.0.0.1/255.0.0.0'],
+  // Every address, so anyone could choose the address we count.
+  ['TRUSTED_PROXIES', '0.0.0.0/0'],
+  ['TRUSTED_PROXIES', '10.0.0.1,::/0'],
+  ['TRUSTED_PROXIES', '10.0.0.1/00'],
+  ['TRUSTED_PROXIES', '::ffff:0:0/96'],
+  ['TRUSTED_PROXIES', '::ffff:10.0.0.1/0'],
   ['JWT_PRIVATE_KEY', 'secret-not-a-key'],
   ['JWT_PRIVATE_KEY', base64(generateKeyPairSync('ed25519').publicKey, 'spki')],
   ['JWT_PRIVATE_KEY', base64(generateKeyPairSync('x25519').privateKey)],
@@ -71,10 +84,16 @@ test.each(['0.0.0.0', '::', '::1', 'localhost', 'api-1.internal'])('API_HOST=%s 
   expect(loadConfig({ ...VALID, API_HOST: host }).host).toBe(host);
 });
 
+test('TRUSTED_PROXIES accepts addresses and networks', () => {
+  const value = '10.0.1.5, 10.0.2.0/24,2001:db8::1,2001:db8::/32, ::ffff:10.0.3.0/120';
+  expect(loadConfig({ ...VALID, TRUSTED_PROXIES: value }).trustedProxies)
+    .toEqual(['10.0.1.5', '10.0.2.0/24', '2001:db8::1', '2001:db8::/32', '::ffff:10.0.3.0/120']);
+});
+
 test('S16: every problem is reported at once', () => {
   expect(() => loadConfig({})).toThrow(
     'LEDGERCORE_ENV is not set; API_HOST is not set; API_PORT is not set; API_DATABASE_URL is not set; REDIS_URL is not set; '
-      + 'JWT_PRIVATE_KEY is not set; JWT_ISSUER is not set; JWT_AUDIENCE is not set',
+      + 'TRUSTED_PROXIES is not set; JWT_PRIVATE_KEY is not set; JWT_ISSUER is not set; JWT_AUDIENCE is not set',
   );
 });
 

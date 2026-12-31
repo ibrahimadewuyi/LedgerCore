@@ -16,7 +16,7 @@ process.on('uncaughtException', stop);
 
 try {
   const config = loadConfig(process.env);
-  const app = await createApp(AppModule.register(config, logger), logger);
+  const app = await createApp(AppModule.register(config, logger), config, logger);
   app.enableShutdownHooks(['SIGTERM', 'SIGINT'], { useProcessExit: true });
   await app.listen(config.port, config.host);
   logger.info({ environment: config.environment, host: config.host, port: config.port }, 'the API is listening');

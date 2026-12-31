@@ -14,6 +14,12 @@ import { createLogger } from '../../src/logging/logger.ts';
 /** Nothing listens on port 1, so Redis is down unless a test starts one. */
 export const NO_REDIS = 'redis://127.0.0.1:1';
 
+/**
+ * The tests connect from here, and the API trusts it as a proxy. So a test can be many clients with an address
+ * each, as in production, and the limits stay as they are.
+ */
+export const LOCAL = '127.0.0.1';
+
 const { privateKey } = generateKeyPairSync('ed25519');
 /** Signs the tokens of every API this file starts. */
 export const JWT = { privateKey, issuer: 'test-issuer', audience: 'test-audience' };
@@ -58,14 +64,16 @@ export class RunningApi {
     return send(this.url + path, options);
   }
 
-  /**
-   * After this, the Redis client's last retry timer can still run for about two seconds. The real process
-   * just exits; here Jest would report a leak, so wait for it.
-   */
-  async close(): Promise<void> {
-    await this.app.close();
-    await new Promise((resolve) => setTimeout(resolve, 2_300));
-  }
+  close = () => closeApp(this.app);
+}
+
+/**
+ * After this, the Redis client's last retry timer can still run for about two seconds. The real process
+ * just exits; here Jest would report a leak, so wait for it.
+ */
+async function closeApp(app: INestApplication): Promise<void> {
+  await app.close();
+  await new Promise((resolve) => setTimeout(resolve, 2_300));
 }
 
 export async function send(url: string, options: RequestOptions = {}): Promise<Reply> {
@@ -90,16 +98,23 @@ export async function startApi(
   databaseUrl: string,
   extra: Pick<ModuleMetadata, 'controllers' | 'providers'> = {},
   redisUrl = NO_REDIS,
+  trustedProxies = [LOCAL],
 ): Promise<RunningApi> {
   const output: string[] = [];
   const logger = createLogger({ write: (line) => void output.push(line) });
-  const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl, jwt: JWT };
+  const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl, trustedProxies, jwt: JWT };
   class TestModule {}
   const app = await createApp(
     { module: TestModule, imports: [AppModule.register(config, logger), DatabaseModule, AuditModule], ...extra },
+    config,
     logger,
   );
-  await app.listen(config.port, config.host);
+  try {
+    await app.listen(config.port, config.host);
+  } catch (error) {
+    await closeApp(app); // it did not start, but its clients are open
+    throw error;
+  }
   return new RunningApi(app, output);
 }
 
@@ -111,7 +126,7 @@ export async function startApi(
  */
 export function spawnApi(variables: Record<string, string | undefined>) {
   const child = spawn(process.execPath, [join(ROOT, 'apps/api/dist/apps/api/src/main.js')], {
-    env: { ...cleanEnv(), ...JWT_VARIABLES, ...variables },
+    env: { ...cleanEnv(), ...JWT_VARIABLES, TRUSTED_PROXIES: LOCAL, ...variables },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const text = { stdout: '', stderr: '' };

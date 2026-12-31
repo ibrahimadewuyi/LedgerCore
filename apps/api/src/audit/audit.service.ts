@@ -3,10 +3,10 @@ import type { ActorType, Prisma } from '../../../../generated/prisma/client.ts';
 import { type Tx, TransactionRunner } from '../database/transaction-runner.ts';
 import { describeError } from '../logging/describe-error.ts';
 import type { Logger } from '../logging/logger.ts';
-import { currentRequestId } from '../request-context.ts';
+import { currentIpAddress, currentRequestId } from '../request-context.ts';
 import { LOGGER } from '../tokens.ts';
 
-/** The request id is added here. Never put a secret in `metadata`: the row cannot be changed later. */
+/** The request id and the caller's IP address are added here. Never put a secret in `metadata`: the row cannot be changed later. */
 export interface AuditEvent {
   actorType: ActorType;
   actorId?: string;
@@ -14,7 +14,6 @@ export interface AuditEvent {
   resourceType: string;
   resourceId?: string;
   metadata?: Prisma.InputJsonObject;
-  ipAddress?: string;
 }
 
 export interface RefusalEvent extends AuditEvent {
@@ -44,16 +43,20 @@ export class AuditService {
     try {
       await this.transactions.run((tx) => insert(tx, event));
     } catch (error) {
-      this.logger.error({ auditEvent: event, error: describeError(error) }, 'refusal could not be written to audit_logs');
+      this.logger.error(
+        { auditEvent: event, ipAddress: currentIpAddress(), error: describeError(error) }, 'refusal could not be written to audit_logs',
+      );
     }
   }
 }
 
 async function insert(tx: Tx, event: AuditEvent & { outcome: 'SUCCESS' | 'DENIED' | 'FAILURE' }): Promise<void> {
   // Named one by one, so an unexpected property of the event cannot become a column.
-  const { actorType, actorId, action, resourceType, resourceId, outcome, metadata, ipAddress } = event;
+  const { actorType, actorId, action, resourceType, resourceId, outcome, metadata } = event;
   await tx.auditLog.create({
-    data: { actorType, actorId, action, resourceType, resourceId, outcome, metadata, ipAddress, requestId: currentRequestId() },
+    data: {
+      actorType, actorId, action, resourceType, resourceId, outcome, metadata, ipAddress: currentIpAddress(), requestId: currentRequestId(),
+    },
     select: { id: true },
   });
 }
