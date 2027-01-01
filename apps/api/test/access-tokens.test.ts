@@ -109,7 +109,10 @@ describe('access tokens', () => {
       (reply.status === 401 && reply.body.code === 'UNAUTHORIZED' ? closed : open).push(`${method} ${path}`);
     }
     expect(open.sort()).toEqual(PUBLIC_ROUTES);
-    expect(closed.sort()).toEqual(['GET /closed', 'POST /closed/nested/:id']);
+    expect(closed.sort()).toEqual([
+      'GET /accounts', 'GET /accounts/:id', 'GET /closed', 'POST /accounts', 'POST /admin/accounts/:id/close',
+      'POST /admin/accounts/:id/freeze', 'POST /admin/accounts/:id/unfreeze', 'POST /closed/nested/:id',
+    ]);
   });
 
   test('without PostgreSQL the auth endpoints give 503 and leave the cookie alone', async () => {
