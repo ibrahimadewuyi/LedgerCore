@@ -47,6 +47,7 @@ A customer sees:
 - The balance was true when it was read. It does not promise that the money is still there.
 - An admin sees `id`, `accountNumber`, `status` and `changed`, but no balance. Looking at a customer's money must be audited, which is phase 11.
 - `reason` is 1 to 200 characters after trimming. It must not contain personal data, because audit rows cannot be deleted.
+- Opening again in a currency that was deactivated later still returns the existing account with `200`. Only a new account needs an active currency.
 
 ### What each action does
 
@@ -178,6 +179,11 @@ sequenceDiagram
 | B18 | An unexpected error inside `write` | `500`, rolled back, logged, no audit row |
 | B19 | A missing, blank or too long reason | `400` |
 | B20 | After a freeze, an ordinary posting and a reversal | The posting is refused, the reversal is accepted |
+| B21 | Open again after the currency is deactivated | `200`, the same account; a customer without one gets `422` |
+| B22 | `updated_at` | Moves when the status changes, not on a repeat |
+| B23 | The list, when creation order and id order differ | Ordered by creation time |
+| B24 | Where account numbers come from | `crypto.randomInt` |
+| B25 | A foreign key check on the account while a status change holds its lock | Does not wait |
 
 Tests that give one user several open accounts in one currency get a user for each account. No assertion changes for that. Phase 4's B6 also expects `adminReason`, because its test service now uses `AdminWrites`.
 
