@@ -16,7 +16,7 @@ export class FreezeService {
   constructor(private readonly adminWrites: AdminWrites) {}
 
   freeze(caller: Caller, id: string): Promise<void> {
-    const event = { action: 'account.freeze', resourceType: 'account', resourceId: id, reason: 'a test' };
+    const event = { action: 'account.freeze', resourceType: 'account', resourceId: id, adminReason: 'a test' };
     return this.adminWrites.run(caller, event, {
       lock: async (tx) => {
         await this.atStart(tx);

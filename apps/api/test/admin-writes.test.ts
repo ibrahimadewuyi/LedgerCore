@@ -29,7 +29,7 @@ describeWithDatabase('AdminWrites', (db) => {
 
   const run = <Locked, Result>(steps: AdminSteps<Locked, Result>) =>
     api.app.get(AdminWrites, { strict: false })
-      .run(chidi, { action: 'probe.write', resourceType: 'probe', resourceId: account, reason: 'why' }, steps);
+      .run(chidi, { action: 'probe.write', resourceType: 'probe', resourceId: account, adminReason: 'why' }, steps);
   const rows = async () =>
     (await admin.query<Record<string, unknown>>(
       'SELECT actor_type, resource_type, resource_id, outcome, metadata FROM audit_logs WHERE actor_id = $1', [chidi.userId],
@@ -45,7 +45,7 @@ describeWithDatabase('AdminWrites', (db) => {
       write: (_tx, { userId }, locked) => Promise.resolve({ changed, result: { userId, locked } }),
     });
     expect(result).toEqual({ userId: chidi.userId, locked: 'locked' });
-    expect(await rows()).toEqual(row('SUCCESS', { reason: 'why', changed }));
+    expect(await rows()).toEqual(row('SUCCESS', { adminReason: 'why', changed }));
   });
 
   test('the admin is checked after lock and before write', async () => {
@@ -63,7 +63,7 @@ describeWithDatabase('AdminWrites', (db) => {
     });
     await expect(attempt).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
     expect(steps).toEqual(['lock']);
-    expect(await rows()).toEqual(row('DENIED', { reason: 'why', refusal: 'USER_DISABLED' }));
+    expect(await rows()).toEqual(row('DENIED', { adminReason: 'why', reason: 'USER_DISABLED' }));
   });
 
   test.each<[string, string | undefined, (tx: Tx) => Promise<unknown>]>([
@@ -72,7 +72,7 @@ describeWithDatabase('AdminWrites', (db) => {
     ['B18: an ordinary error', undefined, () => Promise.reject(new Error('a bug'))],
     ['B18: a database error that is no refusal', undefined, (tx) => tx.$queryRaw`SELECT 1 / 0`],
     ['B18: an error of ours with a 5xx status', undefined, () => Promise.reject(new ApiError(503, 'BUSY', 'x'))],
-  ])('%s inside write rolls it back; the audit row has the refusal %s', async (_, refusal, fail) => {
+  ])('%s inside write rolls it back; the audit row has the reason %s', async (_, reason, fail) => {
     await expect(run({
       lock: () => Promise.resolve(),
       write: async (tx) => {
@@ -82,7 +82,7 @@ describeWithDatabase('AdminWrites', (db) => {
       },
     })).rejects.toThrow();
     expect(await statusOf()).toBe('ACTIVE');
-    expect(await rows()).toEqual(refusal === undefined ? [] : row('DENIED', { reason: 'why', refusal }));
+    expect(await rows()).toEqual(reason === undefined ? [] : row('DENIED', { adminReason: 'why', reason }));
   });
 
   /** A real posting, which the trigger refuses because the account was frozen just before. */
@@ -116,6 +116,6 @@ describeWithDatabase('AdminWrites', (db) => {
   test('a missing user is not an active admin', async () => {
     chidi = { userId: randomUUID(), role: 'ADMIN' };
     await expect(run({ lock: () => Promise.resolve(), write: () => Promise.reject(new Error('reached')) })).rejects.toMatchObject({ status: 403 });
-    expect(await rows()).toEqual(row('DENIED', { reason: 'why', refusal: 'NOT_AN_ADMIN' }));
+    expect(await rows()).toEqual(row('DENIED', { adminReason: 'why', reason: 'NOT_AN_ADMIN' }));
   });
 });

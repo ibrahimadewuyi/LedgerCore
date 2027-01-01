@@ -231,7 +231,7 @@ describeWithDatabase('audiences and ownership', (db) => {
     expect(await statusOf(account)).toBe('ACTIVE');
     expect(await auditOf(reply)).toEqual([{
       actor_type: 'USER', actor_id: chidi.userId, action: 'account.freeze', resource_type: 'account', resource_id: account,
-      outcome: 'DENIED', metadata: { reason: 'a test', refusal: reason }, ip: '127.0.0.1',
+      outcome: 'DENIED', metadata: { adminReason: 'a test', reason }, ip: '127.0.0.1',
     }]);
 
     // Control: an admin who stays active gets through the same write.

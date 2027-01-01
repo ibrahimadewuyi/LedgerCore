@@ -12,7 +12,7 @@ export interface AdminEvent {
   resourceType: string;
   resourceId?: string;
   /** Why the admin does this. Audit rows cannot be deleted, so it must not contain personal data. */
-  reason: string;
+  adminReason: string;
 }
 
 export interface AdminSteps<Locked, Result> {
@@ -33,24 +33,24 @@ export class AdminWrites {
   ) {}
 
   async run<Locked, Result>(caller: Caller, event: AdminEvent, { lock, write }: AdminSteps<Locked, Result>): Promise<Result> {
-    const { action, resourceType, resourceId, reason } = event;
+    const { action, resourceType, resourceId, adminReason } = event;
     const row = { actorType: 'USER', actorId: caller.userId, action, resourceType, resourceId } as const;
     try {
       return await this.transactions.run(async (tx) => {
         const locked = await lock(tx);
         const admin = await this.roles.requireActiveAdmin(tx, caller); // after the wait, or it could be out of date
         const { changed, result } = await write(tx, admin, locked);
-        await this.audit.recordSuccess(tx, { ...row, metadata: { reason, changed } });
+        await this.audit.recordSuccess(tx, { ...row, metadata: { adminReason, changed } });
         return result;
       }, { isolationLevel: 'ReadCommitted' });
     } catch (error) {
-      const refusal = this.refusalOf(error);
-      if (refusal) await this.audit.recordRefusal({ ...row, outcome: 'DENIED', metadata: { reason, refusal } });
+      const reason = this.refusalOf(error);
+      if (reason) await this.audit.recordRefusal({ ...row, outcome: 'DENIED', metadata: { adminReason, reason } });
       throw error;
     }
   }
 
-  /** Why the write was refused, or undefined for any other error, which the error filter logs. */
+  /** The code for why the write was refused, or undefined for any other error, which the error filter logs. */
   private refusalOf(error: unknown): string | undefined {
     if (error instanceof ForbiddenError) return error.reason; // says more than FORBIDDEN
     if (error instanceof ApiError) return error.status < 500 ? error.code : undefined;

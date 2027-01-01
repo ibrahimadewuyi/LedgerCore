@@ -198,11 +198,11 @@ describeWithDatabase('accounts', (db) => {
       const audit = await accounts.auditOf(reply);
       if (typeof outcome === 'string') {
         expect([reply.status, reply.body.code]).toEqual([422, outcome]);
-        expect(audit).toEqual([auditRow(chidi, `account.${action}`, id, 'DENIED', { reason: REASON, refusal: outcome })]);
+        expect(audit).toEqual([auditRow(chidi, `account.${action}`, id, 'DENIED', { adminReason: REASON, reason: outcome })]);
       } else {
         // Exactly these fields: an admin does not see the balance.
         expect([reply.status, reply.body]).toEqual([200, { id, accountNumber: opened.accountNumber, ...outcome }]);
-        expect(audit).toEqual([auditRow(chidi, `account.${action}`, id, 'SUCCESS', { reason: REASON, changed: outcome.changed })]);
+        expect(audit).toEqual([auditRow(chidi, `account.${action}`, id, 'SUCCESS', { adminReason: REASON, changed: outcome.changed })]);
       }
       const changed = typeof outcome !== 'string' && outcome.changed;
       expect(await accounts.statusOf(id)).toBe(changed ? outcome.status : now);
@@ -214,7 +214,7 @@ describeWithDatabase('accounts', (db) => {
       const reply = await accounts.change(chidi, action, id);
       expect([reply.status, reply.body.code]).toEqual([404, 'ACCOUNT_NOT_FOUND']);
       expect(await accounts.auditOf(reply)).toEqual([
-        auditRow(chidi, `account.${action}`, id, 'DENIED', { reason: REASON, refusal: 'ACCOUNT_NOT_FOUND' }),
+        auditRow(chidi, `account.${action}`, id, 'DENIED', { adminReason: REASON, reason: 'ACCOUNT_NOT_FOUND' }),
       ]);
     });
   });
@@ -259,7 +259,7 @@ describeWithDatabase('accounts', (db) => {
       const id = await accounts.newAccount(ada);
       const reply = await accounts.change(chidi, 'freeze', id, { reason: `  ${'🔒'.repeat(200)}\n` });
       expect(reply.status).toBe(200);
-      expect(await accounts.auditOf(reply)).toMatchObject([{ metadata: { reason: '🔒'.repeat(200), changed: true } }]);
+      expect(await accounts.auditOf(reply)).toMatchObject([{ metadata: { adminReason: '🔒'.repeat(200), changed: true } }]);
     });
 
     test('a malformed account id gives 400 and no audit row', async () => {

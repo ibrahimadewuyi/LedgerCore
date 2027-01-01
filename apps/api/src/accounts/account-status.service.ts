@@ -23,16 +23,16 @@ export interface ChangedAccount extends LockedAccount {
 export class AccountStatusService {
   constructor(private readonly adminWrites: AdminWrites) {}
 
-  freeze(caller: Caller, id: string, reason: string): Promise<ChangedAccount> {
-    return this.change(caller, id, reason, 'account.freeze', 'FROZEN', refuseClosed);
+  freeze(caller: Caller, id: string, adminReason: string): Promise<ChangedAccount> {
+    return this.change(caller, id, adminReason, 'account.freeze', 'FROZEN', refuseClosed);
   }
 
-  unfreeze(caller: Caller, id: string, reason: string): Promise<ChangedAccount> {
-    return this.change(caller, id, reason, 'account.unfreeze', 'ACTIVE', refuseClosed);
+  unfreeze(caller: Caller, id: string, adminReason: string): Promise<ChangedAccount> {
+    return this.change(caller, id, adminReason, 'account.unfreeze', 'ACTIVE', refuseClosed);
   }
 
-  close(caller: Caller, id: string, reason: string): Promise<ChangedAccount> {
-    return this.change(caller, id, reason, 'account.close', 'CLOSED', async (account, tx) => {
+  close(caller: Caller, id: string, adminReason: string): Promise<ChangedAccount> {
+    return this.change(caller, id, adminReason, 'account.close', 'CLOSED', async (account, tx) => {
       if (account.status === 'FROZEN') throw new AccountFrozenError();
       // In its own statement: joined to the one that waited for the lock, it would be the balance from before the wait.
       const { balanceMinor } = await tx.accountBalance.findUniqueOrThrow({ where: { accountId: id }, select: { balanceMinor: true } });
@@ -42,10 +42,10 @@ export class AccountStatusService {
 
   /** `refuse` is called only if the status would change. */
   private change(
-    caller: Caller, id: string, reason: string, action: string, status: AccountStatus,
+    caller: Caller, id: string, adminReason: string, action: string, status: AccountStatus,
     refuse: (account: LockedAccount, tx: Tx) => void | Promise<void>,
   ): Promise<ChangedAccount> {
-    return this.adminWrites.run(caller, { action, resourceType: 'account', resourceId: id, reason }, {
+    return this.adminWrites.run(caller, { action, resourceType: 'account', resourceId: id, adminReason }, {
       lock: (tx) => lockAccount(tx, id),
       write: async (tx, admin, account) => {
         if (!account) throw new AccountNotFoundError();

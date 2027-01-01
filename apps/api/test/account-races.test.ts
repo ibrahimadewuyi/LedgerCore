@@ -139,7 +139,7 @@ describe.each(['read committed', 'repeatable read'])('when the database default 
       const reply = await closing!;
       expect(answer(reply)).toEqual([422, 'ACCOUNT_HAS_MONEY']);
       expect(await accounts.auditOf(reply)).toEqual([
-        auditRow(chidi, 'account.close', id, 'DENIED', { reason: REASON, refusal: 'ACCOUNT_HAS_MONEY' }),
+        auditRow(chidi, 'account.close', id, 'DENIED', { adminReason: REASON, reason: 'ACCOUNT_HAS_MONEY' }),
       ]);
       expect((await accounts.get(ada, id)).body).toMatchObject({ status: 'ACTIVE', balanceMinor: '1000000' });
     });
@@ -158,7 +158,7 @@ describe.each(['read committed', 'repeatable read'])('when the database default 
         expect([done.status, done.body]).toMatchObject([200, { status, changed: true }]);
         expect(answer(refused)).toEqual([422, code]);
         expect(await accounts.statusOf(id)).toBe(status);
-        expect(await accounts.auditOf(refused)).toEqual([auditRow(bisi, `account.${second}`, id, 'DENIED', { reason: REASON, refusal: code })]);
+        expect(await accounts.auditOf(refused)).toEqual([auditRow(bisi, `account.${second}`, id, 'DENIED', { adminReason: REASON, reason: code })]);
       });
     });
 
@@ -171,7 +171,7 @@ describe.each(['read committed', 'repeatable read'])('when the database default 
       expect(answer(reply)).toEqual(FORBIDDEN);
       expect(await accounts.statusOf(id)).toBe(now);
       expect(await accounts.auditOf(reply)).toEqual([
-        auditRow(chidi, `account.${action}`, id, 'DENIED', { reason: REASON, refusal: 'USER_DISABLED' }),
+        auditRow(chidi, `account.${action}`, id, 'DENIED', { adminReason: REASON, reason: 'USER_DISABLED' }),
       ]);
 
       // Control: an admin who stays active gets through the same request.

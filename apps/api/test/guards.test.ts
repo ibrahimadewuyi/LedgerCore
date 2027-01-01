@@ -83,7 +83,7 @@ const usingAdminWrites = (steps: string) => `
   declare function read(tx: Tx): Promise<{ status: string }>;
   declare function deposit(tx: Tx, admin: ActiveAdmin): Promise<{ changed: boolean; result: string }>;
   export const probe = (writes: AdminWrites, caller: Caller): Promise<string> =>
-    writes.run(caller, { action: 'a', resourceType: 'r', reason: 'x' }, { ${steps} });
+    writes.run(caller, { action: 'a', resourceType: 'r', adminReason: 'x' }, { ${steps} });
   export const unused = [read, deposit];`;
 
 test('B17: a write that passes on the ActiveAdmin it received compiles', () => {
@@ -93,7 +93,7 @@ test('B17: a write that passes on the ActiveAdmin it received compiles', () => {
 
 test.each([
   ['write without an ActiveAdmin', 'lock: (tx) => read(tx), write: (tx) => deposit(tx, caller)', /\[marker\]/],
-  ['a lock that expects the admin', 'lock: (tx: Tx, admin: ActiveAdmin) => deposit(tx, admin), write: (tx, admin) => deposit(tx, admin)', /Target signature provides too few arguments/],
+  ['a lock that expects to receive one', 'lock: (tx: Tx, admin: ActiveAdmin) => deposit(tx, admin), write: (tx, admin) => deposit(tx, admin)', /Target signature provides too few arguments/],
 ])('B17: %s does not compile', (_, steps, message) => {
   const errors = typeErrors(usingAdminWrites(steps));
   expect(errors).toHaveLength(1);

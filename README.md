@@ -106,7 +106,7 @@ curl http://127.0.0.1:3000/accounts -H "Authorization: Bearer $TOKEN" \
   50,000.00. Do not parse it as a JavaScript number.
 - Repeating an admin action is safe: it returns `"changed": false`.
 - A frozen account must be unfrozen before it can be closed. Closing needs a zero balance and is permanent.
-- Do not put personal data in a `reason`: it goes to the audit log, which cannot be deleted.
+- Do not put personal data in a `reason`: the audit log keeps it, as `adminReason`, and cannot be deleted.
 
 ### Admins
 
