@@ -1,9 +1,9 @@
-// B1, B2, B4, B5, B8 to B13 and B18 to B20: opening, reading and changing accounts, one request at a time.
+// B1, B2, B4, B5, B8 to B13 and B18 to B23: opening, reading and changing accounts, one request at a time.
 import { randomUUID } from 'node:crypto';
 import { jest } from '@jest/globals';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
-import { fund, inTransaction, openAccount, reverse, transfer } from '../../../db/test/support/ledger.ts';
+import { fund, insert, inTransaction, openAccount, reverse, transfer } from '../../../db/test/support/ledger.ts';
 import { refusal, sqlstate } from '../../../db/test/support/server.ts';
 import { AccountNumbers } from '../src/accounts/account-numbers.ts';
 import type { Caller } from '../src/auth/access-tokens.ts';
@@ -92,6 +92,19 @@ describeWithDatabase('accounts', (db) => {
     expect((await accounts.list(ada)).body).toEqual([shown(closed, { status: 'CLOSED' }), shown(reply.body.id)]);
   });
 
+  test('B23: the list follows the creation time when the ids have the opposite order', async () => {
+    // Only setup can choose an id and a creation time. They are inserted in a third order, so that one does not help either.
+    const created = [['USD', 'f', '2026-01-01'], ['JPY', '8', '2026-01-02'], ['NGN', '0', '2026-01-03']];
+    for (const i of [1, 2, 0]) {
+      const [currency, digit, created_at] = created[i];
+      const id = `${digit.repeat(8)}-0000-4000-8000-000000000000`;
+      await insert(admin, 'accounts', { id, user_id: ada.userId, account_number: `900000000${i}`, currency, created_at });
+    }
+    const listed = (await accounts.list(ada)).body as unknown as { id: string; currency: string }[];
+    expect(listed.map(({ currency }) => currency)).toEqual(['USD', 'JPY', 'NGN']);
+    expect(listed.map(({ id }) => id)).toEqual(listed.map(({ id }) => id).sort().reverse()); // the ids really are reversed
+  });
+
   describe('B8: currencies', () => {
     beforeAll(() => admin.query(`UPDATE supported_currencies SET is_active = false WHERE code = 'GBP'`));
     afterAll(() => admin.query(`UPDATE supported_currencies SET is_active = true WHERE code = 'GBP'`));
@@ -106,6 +119,20 @@ describeWithDatabase('accounts', (db) => {
       expect(await accounts.auditOf(reply)).toEqual([]);
       expect(await accounts.accountsOf(ada)).toEqual([]);
     });
+  });
+
+  test('B21: after its currency is deactivated, an open account is still returned, but no new one is opened', async () => {
+    const first = await accounts.open(ada, 'USD');
+    expect(first.status).toBe(201);
+    await admin.query(`UPDATE supported_currencies SET is_active = false WHERE code = 'USD'`);
+    try {
+      const again = await accounts.open(ada, 'USD');
+      expect([again.status, again.body]).toEqual([200, first.body]);
+      const other = await accounts.open(await accounts.newCustomer(), 'USD');
+      expect([other.status, other.body.code]).toEqual([422, 'CURRENCY_NOT_SUPPORTED']);
+    } finally {
+      await admin.query(`UPDATE supported_currencies SET is_active = true WHERE code = 'USD'`);
+    }
   });
 
   describe('B9: an account number that is taken', () => {
@@ -217,6 +244,24 @@ describeWithDatabase('accounts', (db) => {
         auditRow(chidi, `account.${action}`, id, 'DENIED', { adminReason: REASON, reason: 'ACCOUNT_NOT_FOUND' }),
       ]);
     });
+  });
+
+  test.each(ACTIONS)('B22: updated_at moves when %s changes the status, and not when it is repeated', async (action) => {
+    const id = await accounts.newAccount(ada);
+    const updatedAt = async () =>
+      (await admin.query<{ at: string; recent: boolean }>(
+        `SELECT updated_at::text AS at, updated_at BETWEEN now() - interval '1 hour' AND now() + interval '1 hour' AS recent
+         FROM accounts WHERE id = $1`, [id],
+      )).rows[0];
+    // Prisma sets updated_at from the API's clock, which can differ from PostgreSQL's. So start long ago.
+    await admin.query(`UPDATE accounts SET status = $2, updated_at = '2000-01-01' WHERE id = $1`, [id, action === 'unfreeze' ? 'FROZEN' : 'ACTIVE']);
+    expect((await updatedAt()).recent).toBe(false);
+
+    expect((await accounts.change(chidi, action, id)).body.changed).toBe(true);
+    const changed = await updatedAt();
+    expect(changed.recent).toBe(true);
+    expect((await accounts.change(chidi, action, id)).body.changed).toBe(false);
+    expect(await updatedAt()).toEqual(changed);
   });
 
   test('B18: an unexpected error while freezing gives 500 and a log line, without a change or an audit row', async () => {

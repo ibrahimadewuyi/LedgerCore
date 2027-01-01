@@ -1,9 +1,9 @@
-// B3, B6, B7 and B14 to B16. Each race holds a lock until the requests are seen waiting, so the order is certain.
+// B3, B4, B6, B7, B14 to B16 and B25. Each race holds a lock until the requests are seen waiting, so the order is certain.
 import { join } from 'node:path';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
-import { fund, inTransaction } from '../../../db/test/support/ledger.ts';
-import { cleanEnv, ROOT, run } from '../../../db/test/support/server.ts';
+import { fund, insert, inTransaction, post } from '../../../db/test/support/ledger.ts';
+import { cleanEnv, ROOT, run, sqlstate } from '../../../db/test/support/server.ts';
 import type { Caller } from '../src/auth/access-tokens.ts';
 import { POOL_SIZE } from '../src/database/checked-pool.ts';
 import { AccountsClient, ACTIONS, auditRow, REASON } from './support/accounts.ts';
@@ -176,6 +176,31 @@ describe.each(['read committed', 'repeatable read'])('when the database default 
 
       // Control: an admin who stays active gets through the same request.
       expect((await accounts.change(await accounts.newAdmin(), action, id)).body.changed).toBe(true);
+    });
+
+    test.each(ACTIONS)('B25: a foreign key check on the account does not wait for a running %s', async (action) => {
+      const id = await accounts.newAccount(ada);
+      if (action === 'unfreeze') await bank.query(`UPDATE accounts SET status = 'FROZEN' WHERE id = $1`, [id]);
+      // The status change has the account lock, and waits to write its audit row.
+      const [reply] = await whileWaiting('LOCK TABLE audit_logs IN SHARE MODE', () => [accounts.change(chidi, action, id)], async () => {
+        // Control: the lock is held, because nobody else can take the same one.
+        expect(await sqlstate(admin.query(`${beforeTheAccountLock(id)} NOWAIT`))).toBe('55P03');
+        await bank.query('BEGIN');
+        try {
+          await bank.query(`SET LOCAL lock_timeout = '300ms'`);
+          // A record without its entries: an entry would wait, and rightly, for the account's status. COMMIT would refuse
+          // this record, but the foreign key is checked at once.
+          const posting = await post(bank, 'DEPOSIT', [], { entryCount: 2 });
+          await insert(bank, 'funding_operations', {
+            type: 'DEPOSIT', account_id: id, currency: 'NGN', amount_minor: 1n, provider: 'test-bank', external_reference: id,
+            ledger_transaction_id: posting, initiated_by_user_id: ada.userId,
+          });
+        } finally {
+          await bank.query('ROLLBACK');
+        }
+        await untilWaiting(admin, 1); // the status change is still running
+      });
+      expect([reply.status, reply.body.changed]).toEqual([200, true]);
     });
   });
 });
