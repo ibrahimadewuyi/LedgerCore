@@ -29,8 +29,10 @@ nothing on disk.
 
 If your database is older than the API, add the new variables from `.env.example` to `.env`, then run
 `npm run db:apply` once, because `ledgercore_owner` no longer has `CREATEDB`, and `npm run db:migrate`. Until the newest
-migration is applied, `GET /health/ready` fails. The one for accounts stops, and changes nothing, if a user already
-has two open accounts in one currency.
+migration is applied, `GET /health/ready` fails. The one for accounts fails if a user already
+has two open accounts in one currency. The error says only that the transaction is aborted. No data changes, but the
+migration is recorded as failed: close the extra account, mark it as rolled back (see [Database schema](#database-schema)), then
+migrate again.
 
 ## API
 

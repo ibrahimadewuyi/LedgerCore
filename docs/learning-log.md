@@ -58,3 +58,13 @@ Takeaways from each phase, newest phase last. "Observed" means it was run on Pos
 5. **A test that fails now and then is evidence.** The full check was green while this bug existed. Repeating the test under load found it. Holding back Redis's answers on purpose made it fail every time.
 6. **"Not yours" and "does not exist" must look the same to the caller, but not to us.** Both give the same `404`, and the audit row records which one it was.
 7. **An address in a header is a claim.** `X-Forwarded-For` counts only when a listed proxy sent it, read from the right. Otherwise each caller chooses their own address and avoids the limits.
+
+## Phase 5: accounts (1 January 2027)
+
+1. **A constraint protects a rule within one table; a lock on a shared row protects a rule across tables.** The unique index stops a second open account, but not an admin who owns one. Opening reads the role and inserts an account; `admin:grant` looks for accounts and changes the role. Without a shared lock, both can commit (write skew). Locking the same user row makes them take turns.
+2. **An index gives safety; the lock also gives the right answer.** With only the index, simultaneous requests to open an account still leave one account, but a request that loses gets `23505` and a `500` instead of `200` with the existing account.
+3. **After a lock wait, only the locked row is fresh.** Observed: one statement that locked the account and joined its balance waited for a deposit, then still returned 0. A second statement returned 1,000,000. Read other rows in a new statement after the lock.
+4. **A row can be protected without locking it, if every writer must first lock another.** Closing reads the balance without locking it. A deposit that arrives then waits for the account, finds it `CLOSED`, and is rolled back with `LC001`. This holds only because the trigger makes every posting lock the account.
+5. **A shared lock can keep an exclusive one waiting.** Observed: with postings taking `FOR SHARE`, a freeze waited 10 seconds behind 3 busy clients, until they stopped. With `FOR NO KEY UPDATE` it took 46 ms, at about the same throughput.
+6. **Put the order of the steps in one place.** `AdminWrites` locks, checks the admin, writes, then audits. A service supplies two of the steps and cannot move the check or forget the audit row.
+7. **Give a field in a permanent log one meaning.** `reason` was about to hold a refusal code in some rows and an admin's own words in others, so a search for `USER_DISABLED` would have missed some. Audit rows cannot be corrected later.
