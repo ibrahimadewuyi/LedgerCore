@@ -28,7 +28,9 @@ Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
 nothing on disk.
 
 If your database is older than the API, add the new variables from `.env.example` to `.env`, then run
-`npm run db:apply` once, because `ledgercore_owner` no longer has `CREATEDB`, and `npm run db:migrate`.
+`npm run db:apply` once, because `ledgercore_owner` no longer has `CREATEDB`, and `npm run db:migrate`. Until the newest
+migration is applied, `GET /health/ready` fails. The one for accounts stops, and changes nothing, if a user already
+has two open accounts in one currency.
 
 ## API
 
@@ -84,6 +86,27 @@ Too many requests give `429` with `Retry-After`. The limits per minute are const
   cookie is missing or unknown, and a request that gets `401` because it has no valid token.
 
 In production, give Redis enough memory: when it is full, it may drop counters early.
+
+### Accounts
+
+| Endpoint | Who | What it does |
+|---|---|---|
+| `POST /accounts` | Customer | Opens an account in `currency`: `201`. If one is already open in that currency, returns it: `200` |
+| `GET /accounts` | Customer | Lists the caller's accounts with their balances, closed ones too, oldest first |
+| `GET /accounts/:id` | Customer | Returns one of them |
+| `POST /admin/accounts/:id/freeze`, `/unfreeze`, `/close` | Admin | Changes the status. Needs a `reason` |
+
+```sh
+curl http://127.0.0.1:3000/accounts -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"currency":"NGN"}'
+# {"id":"…","accountNumber":"7719203358","status":"ACTIVE","currency":"NGN","minorUnit":2,"balanceMinor":"0"}
+```
+
+- `balanceMinor` is a string in the smallest unit, and `minorUnit` is the number of decimals: `"5000000"` with 2 is
+  50,000.00. Do not parse it as a JavaScript number.
+- Repeating an admin action is safe: it returns `"changed": false`.
+- A frozen account must be unfrozen before it can be closed. Closing needs a zero balance and is permanent.
+- Do not put personal data in a `reason`: it goes to the audit log, which cannot be deleted.
 
 ### Admins
 
