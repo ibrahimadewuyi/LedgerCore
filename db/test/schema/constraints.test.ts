@@ -171,6 +171,7 @@ describeWithDatabase('constraints', (db) => {
     { constraint: 'accounts_pkey', table: 'accounts', change: () => ({ account_number: '0000000000' }) },
     { constraint: 'accounts_account_number_key', table: 'accounts', change: () => ({ id: id() }) },
     { constraint: 'accounts_id_currency_key', table: 'accounts', change: () => ({ account_number: '0000000000' }), without: 'accounts_pkey' },
+    { constraint: 'accounts_one_open_per_currency', table: 'accounts', change: () => ({ id: id(), account_number: '0000000000' }) },
     { constraint: 'account_balances_pkey', table: 'account_balances', change: () => ({}) },
     { constraint: 'account_balances_account_id_currency_key', table: 'account_balances', change: () => ({}), without: 'account_balances_pkey' },
     { constraint: 'ledger_accounts_pkey', table: 'ledger_accounts', change: () => ({ code: 'new', account_id: id() }) },

@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../support/database';
 import {
-  addLines, clearingAccount, createWorld, fund, insert, inTransaction, ledgerAccountOf, markReversed, mirror,
+  addLines, clearingAccount, createUser, createWorld, fund, insert, inTransaction, ledgerAccountOf, markReversed, mirror,
   openAccount, pair, post, reverse, transfer, type World,
 } from '../support/ledger';
 import { refusal } from '../support/server';
@@ -226,7 +226,7 @@ describeWithDatabase('triggers', (db) => {
   }
 
   test.each(['origin', 'replica'] as const)('B5, B9: accounts_provision and supported_currencies_clearing create rows (%s)', async (mode) => {
-    const account = await allowed(mode, 'ledgercore_api', () => openAccount(session, w.user));
+    const account = await allowed(mode, 'ledgercore_api', async () => openAccount(session, await createUser(session)));
     const code = mode === 'origin' ? 'EUR' : 'CAD';
     await allowed(mode, 'ledgercore_owner', () =>
       sql('INSERT INTO supported_currencies (code, name, minor_unit) VALUES ($1, $2, 2)', code, code),
@@ -250,7 +250,7 @@ describeWithDatabase('triggers', (db) => {
       await setStatus(w.b, 'FROZEN');
       await reverse(session, 'transfers', moved);
       await setStatus(w.b, 'ACTIVE');
-      await setStatus(await openAccount(session, w.user), 'CLOSED');
+      await setStatus(await openAccount(session, await createUser(session)), 'CLOSED');
       const claimed = await key();
       await sql(`UPDATE idempotency_keys SET response_status = 201, response_body = '{}' WHERE id = $1`, claimed);
     });

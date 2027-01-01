@@ -125,7 +125,11 @@ describeWithDatabase('audiences and ownership', (db) => {
       ...ACCESS, controllers: [...ACCESS.controllers, UnmarkedController, TwiceController],
     });
     check.mockRestore();
-    [ada, bola] = [{ userId: await createUser(admin), role: 'CUSTOMER' }, { userId: await createUser(admin), role: 'CUSTOMER' }];
+    bola = { userId: await createUser(admin), role: 'CUSTOMER' };
+  });
+  // A new one for each test, because a user has at most one open account per currency.
+  beforeEach(async () => {
+    ada = { userId: await createUser(admin), role: 'CUSTOMER' };
   });
   afterEach(() => {
     api.app.get(FreezeService).atStart = () => Promise.resolve();

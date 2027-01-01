@@ -187,6 +187,7 @@ model Account {
   incomingTransfers Transfer[]         @relation("Destination")
   fundingOperations FundingOperation[]
 
+  // Also unique: (userId, currency) while the account is not closed. Prisma cannot express that.
   @@unique([id, currency])
   @@index([userId])
   @@map("accounts")

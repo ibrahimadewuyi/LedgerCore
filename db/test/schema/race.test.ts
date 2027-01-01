@@ -15,9 +15,9 @@ describeWithDatabase('deposit against closing the account', (db) => {
     admin = await db.connect();
     depositor = await db.connect('ledgercore_api');
     closer = await db.connect('ledgercore_api');
-    user = await createUser(depositor);
   });
   beforeEach(async () => {
+    user = await createUser(depositor);
     account = await openAccount(depositor, user);
   });
   afterEach(async () => {

@@ -51,7 +51,7 @@ describeWithDatabase('Prisma as ledgercore_api', (db) => {
   test('B7: register, open accounts, deposit and transfer; the database sets ids, times and statuses', async () => {
     const user = await register();
     expect(user).toMatchObject({ role: 'CUSTOMER', status: 'ACTIVE' });
-    const [source, destination] = [await open(user.id), await open(user.id)];
+    const [source, destination] = [await open(user.id), await open((await register()).id)];
     expect(source.status).toBe('ACTIVE');
     await deposit(source.id, user.id, 10_000_000n);
 
