@@ -1,6 +1,7 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import { isProxy } from './client-address.ts';
 
 const url = (...protocols: string[]) => (value: string) => {
   const parsed = URL.parse(value);
@@ -43,6 +44,12 @@ const VARIABLES = {
     expected: 'a postgresql:// URL',
   },
   REDIS_URL: { schema: z.string().refine(url('redis:', 'rediss:')), expected: 'a redis:// URL' },
+  TRUSTED_PROXIES: {
+    schema: z.string()
+      .transform((value) => (value.trim() === 'none' ? [] : value.split(',').map((entry) => entry.trim())))
+      .refine((entries) => entries.every(isProxy)),
+    expected: 'none, or IP addresses and networks separated by commas, without a network that covers every address',
+  },
   JWT_PRIVATE_KEY: {
     schema: z.string().transform((value, context) => {
       const key = signingKey(value);
@@ -62,6 +69,8 @@ export interface Config {
   port: number;
   databaseUrl: string;
   redisUrl: string;
+  /** Only these may tell us the caller's address in X-Forwarded-For. Empty if there are none. */
+  trustedProxies: string[];
   /** Signs and checks access tokens. */
   jwt: { privateKey: KeyObject; issuer: string; audience: string };
 }
@@ -87,6 +96,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
     port: read('API_PORT'),
     databaseUrl: read('API_DATABASE_URL'),
     redisUrl: read('REDIS_URL'),
+    trustedProxies: read('TRUSTED_PROXIES'),
     jwt: { privateKey: read('JWT_PRIVATE_KEY'), issuer: read('JWT_ISSUER'), audience: read('JWT_AUDIENCE') },
   };
   if (problems.length > 0) throw new ConfigurationError(problems.join('; '));

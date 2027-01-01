@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Body, Controller, Header, HttpCode, Post, Req, Res } from '@nestjs/common';
-import { Public } from './access-token.guard.ts';
+import { Public } from '../access-control/route-audience.ts';
 import { InvalidRefreshTokenError, RefreshAlreadyUsedError } from './auth-errors.ts';
 import { AuthService } from './auth.service.ts';
 import { LOGIN, parseCredentials, REGISTRATION } from './credentials.ts';

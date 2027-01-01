@@ -45,6 +45,7 @@ curl -i http://127.0.0.1:3000/health/ready
 | `API_PORT` | The port to listen on |
 | `API_DATABASE_URL` | A `postgresql://` URL for `ledgercore_api` |
 | `REDIS_URL` | A `redis://` URL |
+| `TRUSTED_PROXIES` | The proxies in front of the API: IP addresses or networks separated by commas, or `none` |
 | `JWT_PRIVATE_KEY` | The Ed25519 key that signs access tokens, from `npm run api:generate-key` |
 | `JWT_ISSUER`, `JWT_AUDIENCE` | Names written into each access token and required when it is checked |
 
@@ -55,7 +56,12 @@ database role or settings are wrong. If PostgreSQL is only unreachable, it start
 - `GET /health/ready` passes when the database is usable and has this version's migration. Without Redis it
   still passes, and reports `degraded`. The reason for a failure is in the log, not in the response.
 
-Every other route needs `Authorization: Bearer <access token>`, unless it is marked `@Public()`.
+**Do not use `TRUSTED_PROXIES=none` behind a proxy or load balancer.** Every request would then seem to come from
+the proxy: all callers share one address, block each other's logins, and the audit log records the wrong address.
+The API cannot notice this. If the proxies' addresses change, change the setting too.
+
+Every route is marked `@Public()`, `@CustomerOnly()` or `@AdminOnly()`, and the API does not start if one is not.
+All but the public ones need `Authorization: Bearer <access token>`.
 
 | Endpoint | What it does |
 |---|---|
@@ -66,6 +72,30 @@ Every other route needs `Authorization: Bearer <access token>`, unless it is mar
 
 A `409` from refresh means that another request has just used the same cookie: try again after a second. The
 cookie is `Secure`, so some clients do not send it over plain `http`.
+
+Too many requests give `429` with `Retry-After`. The limits per minute are constants in
+`apps/api/src/rate-limit/limits.ts`.
+
+- **Logins, registrations, refreshes and a signed-in user's writes** are counted in the API's own memory and in Redis,
+  and the higher count decides. Without Redis, each copy of the API keeps the limits alone, so several copies allow
+  more in total.
+- **A signed-in user's reads** are counted in Redis only, and are allowed while it is down or slow.
+- **Not counted:** logout, the health checks, a login or registration whose body is malformed, and a refresh whose
+  cookie is missing or unknown.
+
+In production, give Redis enough memory: when it is full, it may drop counters early.
+
+### Admins
+
+Registration creates customers only. To make a registered user an admin, or to undo it:
+
+```sh
+npm run admin:grant -- ada@example.com
+npm run admin:revoke -- ada@example.com
+```
+
+Both connect as `ledgercore_owner`, through `MIGRATION_DATABASE_URL`, and end the user's logins. A user who has an
+account, open or closed, cannot become an admin. Repeating a command changes nothing.
 
 Logs are JSON lines on standard output. They never contain passwords or tokens, or a
 database error's text, only its SQLSTATE and constraint name.

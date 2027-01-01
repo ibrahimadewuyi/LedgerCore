@@ -1,9 +1,14 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.ts';
+import { countedAddress } from '../client-address.ts';
 import { constraintOf, sqlstateOf } from '../database/database-error.ts';
 import { PrismaService } from '../database/prisma.service.ts';
 import { TransactionRunner } from '../database/transaction-runner.ts';
 import type { Logger } from '../logging/logger.ts';
+import { LIMITS } from '../rate-limit/limits.ts';
+import { RateLimiter } from '../rate-limit/rate-limiter.ts';
+import { currentIpAddress } from '../request-context.ts';
 import { LOGGER } from '../tokens.ts';
 import { AccessTokens } from './access-tokens.ts';
 import {
@@ -39,10 +44,12 @@ export class AuthService {
     private readonly passwords: PasswordHasher,
     private readonly refreshTokens: RefreshTokens,
     private readonly accessTokens: AccessTokens,
+    private readonly limiter: RateLimiter,
     @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   async register({ email, password }: Credentials): Promise<{ id: string; email: string }> {
+    await this.limiter.take(LIMITS.registrationByAddress, countedAddress(currentIpAddress()));
     const passwordHash = await this.passwords.hash(password);
     try {
       return await this.transactions.run(async (tx) => {
@@ -61,10 +68,23 @@ export class AuthService {
    * with newer settings. So it starts again once, and only the final outcome is recorded.
    */
   async login(credentials: Credentials): Promise<Session> {
+    await this.limitLogin(credentials.email); // once, also when the login starts again
     let result = await this.attemptLogin(credentials);
     if (result.refused === 'PASSWORD_CHANGED') result = await this.attemptLogin(credentials);
     if (result.refused) return this.refuseLogin(result.refused, result.userId);
     return this.session(result.user, result.refresh);
+  }
+
+  /**
+   * Stops at the first refusal, and the email comes last. If a refused attempt still counted against the email,
+   * one IP address could lock its owner out alone.
+   */
+  private async limitLogin(email: string): Promise<void> {
+    const address = countedAddress(currentIpAddress());
+    const hashedEmail = createHash('sha256').update(email).digest('hex'); // the typed text may be a password
+    await this.limiter.take(LIMITS.loginByAddress, address);
+    await this.limiter.take(LIMITS.loginByAddressAndEmail, `${address}:${hashedEmail}`);
+    await this.limiter.take(LIMITS.loginByEmail, hashedEmail);
   }
 
   private async attemptLogin({ email, password }: Credentials): Promise<LoginResult> {
@@ -101,6 +121,7 @@ export class AuthService {
       this.logger.info({ reason: 'unknown' }, 'refresh refused');
       throw new InvalidRefreshTokenError();
     }
+    await this.limiter.take(LIMITS.refreshByUser, userId);
 
     const result = await this.transactions.run(async (tx) => {
       const user = await this.refreshTokens.lockUser(tx, userId);

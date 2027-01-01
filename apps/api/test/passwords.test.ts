@@ -196,15 +196,16 @@ describeWithDatabase('password checks', (db) => {
   });
 
   test('A16: beyond the limit logins get 503, health checks keep answering, and the rest finish', async () => {
-    const user = await auth.newUser();
+    // Two users, because one email may be tried only 30 times a minute.
+    const users = [await auth.newUser(), await auth.newUser()];
     const accepted = RUNNING_LIMIT + WAITING_LIMIT;
     const extra = 6;
     let open = () => {};
     gate = new Promise((resolve) => (open = resolve));
     [calls.length, mostRunning] = [0, 0];
     const replies: AuthReply[] = [];
-    const all = Array.from({ length: accepted + extra }, () =>
-      auth.login(user.email, 'wrong password').then((reply) => replies.push(reply)));
+    const all = Array.from({ length: accepted + extra }, (_, i) =>
+      auth.login(users[i % 2].email, 'wrong password').then((reply) => replies.push(reply)));
     try {
       await eventually('the extra logins are refused', () => replies.length >= extra);
       expect(replies.map((reply) => [reply.status, reply.body.code])).toEqual(replies.map(() => [503, 'SERVICE_UNAVAILABLE']));
@@ -223,8 +224,9 @@ describeWithDatabase('password checks', (db) => {
     expect(replies.filter((reply) => reply.status === 503)).toHaveLength(extra);
     expect(replies.filter((reply) => reply.status === 401)).toHaveLength(accepted);
     expect([calls.length, mostRunning]).toEqual([accepted, RUNNING_LIMIT]);
-    expect(await new TokenTable(admin).of(user.id)).toEqual([]);
-    // Every place was given back.
-    expect((await auth.login(user.email)).status).toBe(200);
+    for (const { id, email } of users) {
+      expect(await new TokenTable(admin).of(id)).toEqual([]);
+      expect((await auth.login(email)).status).toBe(200); // every place was given back
+    }
   });
 });

@@ -37,7 +37,7 @@ export function runCli(args: string[], env: NodeJS.ProcessEnv): Promise<Result> 
 export function cleanEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([name]) => !/^(LEDGERCORE_|API_|JWT_|MIGRATION_|POSTGRES_|REDIS_|PROVISION_|COMPOSE_|PG)/.test(name),
+      ([name]) => !/^(LEDGERCORE_|API_|JWT_|MIGRATION_|POSTGRES_|REDIS_|TRUSTED_|PROVISION_|COMPOSE_|PG)/.test(name),
     ),
   );
 }

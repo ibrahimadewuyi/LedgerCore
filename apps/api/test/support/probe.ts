@@ -1,8 +1,8 @@
 // A test-only feature that uses the skeleton as later features will. It is not a design for transfers.
 import { randomUUID } from 'node:crypto';
 import { Body, Controller, Get, Injectable, Post } from '@nestjs/common';
+import { Public } from '../../src/access-control/route-audience.ts';
 import { AuditService } from '../../src/audit/audit.service.ts';
-import { Public } from '../../src/auth/access-token.guard.ts';
 import { PrismaService } from '../../src/database/prisma.service.ts';
 import { type Tx, TransactionRunner } from '../../src/database/transaction-runner.ts';
 import { DatabaseErrorMapper } from '../../src/errors/database-error-mapper.ts';

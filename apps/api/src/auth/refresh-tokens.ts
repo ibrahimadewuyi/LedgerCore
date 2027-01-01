@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import type { UserRole, UserStatus } from '../../../../generated/prisma/client.ts';
 import { PrismaService } from '../database/prisma.service.ts';
 import type { Tx } from '../database/transaction-runner.ts';
+import { currentIpAddress, currentUserAgent } from '../request-context.ts';
 
 export interface LockedUser {
   id: string;
@@ -74,8 +75,9 @@ export class RefreshTokens {
   async issue(tx: Tx, userId: string): Promise<IssuedRefreshToken> {
     const token = newToken();
     const [{ secondsLeft }] = await tx.$queryRaw<{ secondsLeft: number }[]>`
-      INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
-      VALUES (${userId}::uuid, gen_random_uuid(), ${digest(token)}, clock_timestamp() + interval '30 days')
+      INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, ip_address, user_agent)
+      VALUES (${userId}::uuid, gen_random_uuid(), ${digest(token)}, clock_timestamp() + interval '30 days',
+              ${currentIpAddress() ?? null}::inet, ${currentUserAgent() ?? null})
       RETURNING floor(extract(epoch FROM expires_at - clock_timestamp()))::int AS "secondsLeft"`;
     return { token, secondsLeft };
   }
@@ -88,8 +90,10 @@ export class RefreshTokens {
     const token = newToken();
     await tx.$executeRaw`UPDATE refresh_tokens SET used_at = clock_timestamp() WHERE id = ${old.id}::uuid`;
     const [{ id, secondsLeft }] = await tx.$queryRaw<{ id: string; secondsLeft: number }[]>`
-      INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at)
-      SELECT user_id, family_id, ${digest(token)}, expires_at FROM refresh_tokens WHERE id = ${old.id}::uuid
+      INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, ip_address, user_agent)
+      SELECT user_id, family_id, ${digest(token)}, expires_at,
+             ${currentIpAddress() ?? null}::inet, ${currentUserAgent() ?? null}
+      FROM refresh_tokens WHERE id = ${old.id}::uuid
       RETURNING id, floor(extract(epoch FROM expires_at - clock_timestamp()))::int AS "secondsLeft"`;
     await tx.$executeRaw`UPDATE refresh_tokens SET replaced_by_id = ${id}::uuid WHERE id = ${old.id}::uuid`;
     return { token, secondsLeft };

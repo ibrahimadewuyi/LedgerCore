@@ -4,8 +4,8 @@ import type { Config } from '../config.ts';
 import { CHECK_TIMEOUT_MS, ConnectionCheck } from '../database/connection-check.ts';
 import { describeError } from '../logging/describe-error.ts';
 import type { Logger } from '../logging/logger.ts';
+import { RedisService } from '../redis/redis.service.ts';
 import { CONFIG, LOGGER } from '../tokens.ts';
-import { RedisService } from './redis.service.ts';
 import { REQUIRED_MIGRATION } from './required-migration.ts';
 
 export interface Readiness {
