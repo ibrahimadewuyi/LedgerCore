@@ -67,6 +67,12 @@ describe('B1: a route without exactly one mark stops the start-up', () => {
 
 /** Every route of the real API and who may call it. Changing a line here is a decision, not a formality. */
 const ROUTES = {
+  'GET /accounts': 'CUSTOMER',
+  'GET /accounts/:id': 'CUSTOMER',
+  'POST /accounts': 'CUSTOMER',
+  'POST /admin/accounts/:id/close': 'ADMIN',
+  'POST /admin/accounts/:id/freeze': 'ADMIN',
+  'POST /admin/accounts/:id/unfreeze': 'ADMIN',
   'GET /health/live': 'PUBLIC',
   'GET /health/ready': 'PUBLIC',
   'POST /auth/login': 'PUBLIC',
