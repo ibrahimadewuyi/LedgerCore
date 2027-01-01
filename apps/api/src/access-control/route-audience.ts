@@ -12,7 +12,7 @@ const mark = (audience: Audience): MethodDecorator => (_target, _name, descripto
 /** Works without a token. */
 export const Public = () => mark('PUBLIC');
 export const CustomerOnly = () => mark('CUSTOMER');
-/** The role and status are checked in the database. A write also calls RoleCheck.requireActiveAdmin. */
+/** The role and status are checked in the database. A write also goes through AdminWrites. */
 export const AdminOnly = () => mark('ADMIN');
 
 export const audiencesOf = (handler: object): Audience[] =>

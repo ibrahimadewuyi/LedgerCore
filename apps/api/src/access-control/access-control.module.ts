@@ -6,6 +6,7 @@ import { AuthModule } from '../auth/auth.module.ts';
 import { DatabaseModule } from '../database/database.module.ts';
 import { RateLimitModule } from '../rate-limit/rate-limit.module.ts';
 import { AccountAccess } from './account-access.ts';
+import { AdminWrites } from './admin-writes.ts';
 import { RateLimitGuard } from './rate-limit.guard.ts';
 import { RoleCheck } from './role-check.ts';
 import { RoleGuard } from './role.guard.ts';
@@ -21,7 +22,8 @@ import { RouteAudienceCheck } from './route-audience-check.ts';
     RouteAudienceCheck,
     AccountAccess,
     RoleCheck,
+    AdminWrites,
   ],
-  exports: [AccountAccess, RoleCheck],
+  exports: [AccountAccess, RoleCheck, AdminWrites],
 })
 export class AccessControlModule {}
