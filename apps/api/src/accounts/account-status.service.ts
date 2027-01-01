@@ -64,7 +64,7 @@ function refuseClosed({ status }: LockedAccount): void {
   if (status === 'CLOSED') throw new AccountClosedError();
 }
 
-/** Postings take this lock too (ADR-029). After a wait, PostgreSQL returns the row as it is now. */
+/** Postings must take this lock too, from phase 6 (ADR-029). After a wait, PostgreSQL returns the row as it is now. */
 async function lockAccount(tx: Tx, id: string): Promise<LockedAccount | undefined> {
   const [account] = await tx.$queryRaw<LockedAccount[]>`
     SELECT id, account_number AS "accountNumber", status::text FROM accounts WHERE id = ${id}::uuid FOR NO KEY UPDATE`;

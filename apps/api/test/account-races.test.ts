@@ -5,8 +5,9 @@ import { describeWithDatabase } from '../../../db/test/support/database.ts';
 import { fund, inTransaction } from '../../../db/test/support/ledger.ts';
 import { cleanEnv, ROOT, run } from '../../../db/test/support/server.ts';
 import type { Caller } from '../src/auth/access-tokens.ts';
+import { POOL_SIZE } from '../src/database/checked-pool.ts';
 import { AccountsClient, ACTIONS, auditRow, REASON } from './support/accounts.ts';
-import { type Reply, type RunningApi, startApi } from './support/api.ts';
+import { eventually, type Reply, type RunningApi, startApi } from './support/api.ts';
 import { beforeTheUserLock, during, race, untilWaiting } from './support/auth.ts';
 
 /** READ COMMITTED is the server's default. With a stricter one, both transactions must still ask for it. */
@@ -52,8 +53,19 @@ describe.each(['read committed', 'repeatable read'])('when the database default 
     const FORBIDDEN = [403, 'FORBIDDEN'];
     const answer = (reply: Reply) => [reply.status, reply.body.code];
 
+    /** Opening 20 connections on a busy machine can take longer than the requests may wait for the lock. */
+    const openEveryConnection = (clients: AccountsClient[]) =>
+      eventually('both copies have all their connections', async () => {
+        await Promise.all(clients.flatMap((client) => Array.from({ length: POOL_SIZE }, () => client.list(ada))));
+        const { rows } = await admin.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND usename = 'ledgercore_api'`,
+        );
+        return rows[0].n === clients.length * POOL_SIZE + 1; // and `bank`
+      });
+
     test('B3: 20 simultaneous requests open one account: one 201 and 19 times 200', async () => {
       const clients = copies.map((api) => new AccountsClient(api, admin));
+      await openEveryConnection(clients);
       const replies = await whileWaiting(beforeTheUserLock(ada.userId), () => Array.from({ length: 20 }, (_, i) => clients[i % 2].open(ada)));
       expect(replies.map((reply) => reply.status).sort()).toEqual([...Array<number>(19).fill(200), 201]);
       const [account, ...others] = await accounts.accountsOf(ada);
