@@ -11,6 +11,7 @@ An admin write must lock its rows, then check the admin, then write, and leave a
 - Every admin write goes through `AdminWrites.run(caller, event, { lock, write })`. It runs `lock`, then `requireActiveAdmin`, then `write`, then records `SUCCESS`. After a refusal and rollback it records `DENIED`.
 - `write` receives the `ActiveAdmin` and what `lock` returned. `lock` receives neither.
 - Freeze, unfreeze and close require a reason. Every accepted request gets an audit row with the reason and `changed: true` or `false`.
+- The admin's text is stored as `adminReason`. `reason` stays the code for a refusal, as in every other `DENIED` row.
 - Repeating a change returns `200`. A frozen account cannot be closed; it must be unfrozen first. A closed account cannot be frozen or unfrozen.
 
 ## Alternatives

@@ -62,10 +62,12 @@ A customer sees:
 |---|---|
 | Account opened | `SUCCESS`, `account.open` |
 | Open repeated, existing account returned | None: nothing changed, and there is no reason to lose |
-| Open refused: disabled, or no longer a customer | `DENIED` with the reason |
+| Open refused: disabled, or no longer a customer | `DENIED` with `reason`, a code |
 | Unsupported currency | None: it is a mistake in the input |
-| Admin action accepted | `SUCCESS` with `reason` and `changed` |
-| Admin action refused, also for a missing account | `DENIED` with the admin's reason and why it was refused |
+| Admin action accepted | `SUCCESS` with `adminReason` and `changed` |
+| Admin action refused, also for a missing account | `DENIED` with `adminReason` and `reason`, a code |
+
+In every `DENIED` row, `reason` is the code for why it was refused, as in earlier phases. The text that the admin sends as `reason` is stored as `adminReason`, so one search finds every refusal of a kind.
 
 ## 4. Data model
 
@@ -107,6 +109,7 @@ run<Locked, Result>(caller: Caller, event: AdminEvent, steps: {
 ```
 
 - `AdminWrites` lives in `access-control/` and knows nothing about accounts. Deposits and reversals will use it.
+- `lock` could still call `requireActiveAdmin` itself, because it has the transaction. That is harmless: the check after `lock` always runs.
 - If the account is missing, `lock` returns nothing and `write` refuses. The admin check therefore always comes first.
 - It records `DENIED` for a failed admin check, a business refusal and a refusal by the database (ADR-019). Any other error is logged, not audited.
 
@@ -171,12 +174,12 @@ sequenceDiagram
 | B14 | Closing waits for a deposit | `422 ACCOUNT_HAS_MONEY`, not `500` |
 | B15 | Freezing and closing at the same time, both orders | The later one sees the new status |
 | B16 | For each of the three admin routes: the admin is disabled while it waits for the lock | `403`, nothing changed, one `DENIED` row |
-| B17 | `write` without an `ActiveAdmin`, and an admin check inside `lock` | Does not compile |
+| B17 | `write` without an `ActiveAdmin`, and a `lock` that expects to receive one | Does not compile |
 | B18 | An unexpected error inside `write` | `500`, rolled back, logged, no audit row |
 | B19 | A missing, blank or too long reason | `400` |
 | B20 | After a freeze, an ordinary posting and a reversal | The posting is refused, the reversal is accepted |
 
-Tests that give one user several open accounts in one currency get a user for each account. No assertion changes.
+Tests that give one user several open accounts in one currency get a user for each account. No assertion changes for that. Phase 4's B6 also expects `adminReason`, because its test service now uses `AdminWrites`.
 
 ## 10. Options rejected, and why
 
