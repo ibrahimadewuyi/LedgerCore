@@ -79,9 +79,9 @@ Too many requests give `429` with `Retry-After`. The limits per minute are const
 - **Logins, registrations, refreshes and a signed-in user's writes** are counted in the API's own memory and in Redis,
   and the higher count decides. Without Redis, each copy of the API keeps the limits alone, so several copies allow
   more in total.
-- **A signed-in user's reads** are counted in Redis only, and are allowed while it is down or slow.
-- **Not counted:** logout, the health checks, a login or registration whose body is malformed, and a refresh whose
-  cookie is missing or unknown.
+- **A signed-in user's reads**, meaning `GET` only, are counted in Redis only, and are allowed while it is down or slow.
+- **Not counted:** logout, the health checks, a login or registration whose body is malformed, a refresh whose
+  cookie is missing or unknown, and a request that gets `401` because it has no valid token.
 
 In production, give Redis enough memory: when it is full, it may drop counters early.
 

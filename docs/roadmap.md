@@ -27,7 +27,7 @@ INV, OD and scenario IDs (C-1, D-3 and so on) are the spec's own.
 |---|---|---|---|---|---|
 | 3 | `auth`: register, login, refresh, logout | Refresh rotation as a concurrency problem | Decided: ADR-021, ADR-022, ADR-023 | D-5 passes, including two simultaneous refreshes | Done |
 | 4 | `access-control`: roles, ownership, rate limits | 404 or 403; what happens when Redis is down | Decided: OD-12 (ADR-025), ADR-024, ADR-026, ADR-027 | Role and ownership guards tested; limits have a fallback | Done |
-| 5 | `accounts`: open, list, balance, freeze, close | Trigger provisioning; status changes racing with postings | – | Users see only their own accounts; closing a funded account is refused | Not started |
+| 5 | `accounts`: open, list, balance, freeze, close | Trigger provisioning; status changes racing with postings | Decided: ADR-028, ADR-029, ADR-030 | Users see only their own accounts; closing a funded account is refused | Not started |
 
 ### C. Moving money
 
@@ -111,8 +111,11 @@ Phase 1 tests the database rules directly. The later phases prove the same invar
 | 5 | Opening an account locks the user row, then reads role and status (ADR-027) |
 | 5 | One shared wrapper for admin writes: it calls `requireActiveAdmin` after the locks and records the `DENIED` row after a rollback |
 | 5, 8, 9, 10 | Apply ADR-022: admin writes call `requireActiveAdmin` after their locks; moving money checks the customer's status in its transaction |
+| 6 | Postings lock each account `FOR NO KEY UPDATE`, then the balances (ADR-029). Test a freeze against at least 3 simultaneous streams |
 | 6 | `requireActiveAdmin` refuses to run above `READ COMMITTED`; revisit it with OD-01 |
 | 9 | A type for the destination account of a transfer |
+| 9 | Show the recipient's name before sending, to catch a mistyped account number (ADR-028) |
+| 11 | Admins find an account by its number; until then they need its id |
 | 11 | Posting times are transaction start times, so they can differ from commit order |
 | 13 | Grant `DELETE` on `idempotency_keys` with the cleanup job |
 | 13 | Remove expired refresh tokens, which also needs a `DELETE` grant |
