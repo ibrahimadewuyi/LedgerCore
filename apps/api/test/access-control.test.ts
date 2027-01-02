@@ -67,6 +67,12 @@ describe('B1: a route without exactly one mark stops the start-up', () => {
 
 /** Every route of the real API and who may call it. Changing a line here is a decision, not a formality. */
 const ROUTES = {
+  'GET /accounts': 'CUSTOMER',
+  'GET /accounts/:id': 'CUSTOMER',
+  'POST /accounts': 'CUSTOMER',
+  'POST /admin/accounts/:id/close': 'ADMIN',
+  'POST /admin/accounts/:id/freeze': 'ADMIN',
+  'POST /admin/accounts/:id/unfreeze': 'ADMIN',
   'GET /health/live': 'PUBLIC',
   'GET /health/ready': 'PUBLIC',
   'POST /auth/login': 'PUBLIC',
@@ -125,7 +131,11 @@ describeWithDatabase('audiences and ownership', (db) => {
       ...ACCESS, controllers: [...ACCESS.controllers, UnmarkedController, TwiceController],
     });
     check.mockRestore();
-    [ada, bola] = [{ userId: await createUser(admin), role: 'CUSTOMER' }, { userId: await createUser(admin), role: 'CUSTOMER' }];
+    bola = { userId: await createUser(admin), role: 'CUSTOMER' };
+  });
+  // A new one for each test, because a user has at most one open account per currency.
+  beforeEach(async () => {
+    ada = { userId: await createUser(admin), role: 'CUSTOMER' };
   });
   afterEach(() => {
     api.app.get(FreezeService).atStart = () => Promise.resolve();
@@ -221,7 +231,7 @@ describeWithDatabase('audiences and ownership', (db) => {
     expect(await statusOf(account)).toBe('ACTIVE');
     expect(await auditOf(reply)).toEqual([{
       actor_type: 'USER', actor_id: chidi.userId, action: 'account.freeze', resource_type: 'account', resource_id: account,
-      outcome: 'DENIED', metadata: { reason }, ip: '127.0.0.1',
+      outcome: 'DENIED', metadata: { adminReason: 'a test', reason }, ip: '127.0.0.1',
     }]);
 
     // Control: an admin who stays active gets through the same write.

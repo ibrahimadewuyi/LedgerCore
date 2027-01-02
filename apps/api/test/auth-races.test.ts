@@ -1,7 +1,7 @@
 // A5, A7, A8 and A10. Each race holds a lock until both sessions are seen waiting, so the order is certain.
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
-import { fund, inTransaction, openAccount, transfer } from '../../../db/test/support/ledger.ts';
+import { createUser, fund, inTransaction, openAccount, transfer } from '../../../db/test/support/ledger.ts';
 import { sqlstate } from '../../../db/test/support/server.ts';
 import { TransactionRunner } from '../src/database/transaction-runner.ts';
 import { type RunningApi, startApi } from './support/api.ts';
@@ -165,7 +165,7 @@ describeWithDatabase('races between refresh, reuse, logout, login and disabling'
     const user = await auth.newUser();
     const token = await auth.newSession(user.email);
     const client = await db.connect('ledgercore_api');
-    const [a, b] = [await openAccount(client, user.id), await openAccount(client, user.id)];
+    const [a, b] = [await openAccount(client, user.id), await openAccount(client, await createUser(client))];
     await inTransaction(client, () => fund(client, 'DEPOSIT', a, user.id, 1_000n));
     await client.query(`SET lock_timeout = '500ms'`);
     const pay = () => inTransaction(client, () => transfer(client, a, b, user.id, 100n));

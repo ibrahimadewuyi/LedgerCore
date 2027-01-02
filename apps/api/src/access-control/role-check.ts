@@ -29,8 +29,8 @@ export class RoleCheck {
   }
 
   /**
-   * Call this after the transaction has its locks: the admin may have been disabled while it waited. It takes no
-   * lock itself. Its error rolls the transaction back; record the refusal after that, then pass the error on.
+   * AdminWrites calls this after the transaction has its locks: the admin may have been disabled while it waited. It
+   * takes no lock itself.
    */
   async requireActiveAdmin(tx: Tx, caller: Caller): Promise<ActiveAdmin> {
     const user = await read(tx, caller.userId);

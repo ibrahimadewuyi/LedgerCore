@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
 import {
-  balanceOf, createWorld, inTransaction, openAccount, PASSWORD_HASH, transfer, type World,
+  balanceOf, createUser, createWorld, inTransaction, openAccount, PASSWORD_HASH, transfer, type World,
 } from '../../../db/test/support/ledger.ts';
 import { POOL_SIZE } from '../src/database/checked-pool.ts';
 import { eventually, type RunningApi, startApi } from './support/api.ts';
@@ -128,7 +128,7 @@ describeWithDatabase('transactions, audit rows and error responses', (db) => {
     let closed: string;
     beforeAll(async () => {
       const client = await db.connect('ledgercore_api');
-      [frozen, closed] = [await openAccount(client, w.user), await openAccount(client, w.user)];
+      [frozen, closed] = [await openAccount(client, await createUser(client)), await openAccount(client, await createUser(client))];
       await inTransaction(client, () => transfer(client, w.a, frozen, w.user, 1_000n));
       await client.query(`UPDATE accounts SET status = 'FROZEN' WHERE id = $1`, [frozen]);
       await client.query(`UPDATE accounts SET status = 'CLOSED' WHERE id = $1`, [closed]);

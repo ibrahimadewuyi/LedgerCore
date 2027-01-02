@@ -197,10 +197,13 @@ export interface World {
   transfer: Operation;
 }
 
-/** Accounts with money and history, written as ledgercore_api. A holds 90,000.00 and B 60,000.00. */
+/**
+ * Accounts with money and history, written as ledgercore_api. A holds 90,000.00 and B 60,000.00. `user` owns A and
+ * the USD account and starts every operation; B and the empty account have owners of their own.
+ */
 export async function createWorld(api: Client): Promise<World> {
   const user = await createUser(api);
-  const [a, b, empty] = [await openAccount(api, user), await openAccount(api, user), await openAccount(api, user)];
+  const [a, b, empty] = [await openAccount(api, user), await openAccount(api, await createUser(api)), await openAccount(api, await createUser(api))];
   const usd = await openAccount(api, user, 'USD');
   const deposit = await inTransaction(api, () => fund(api, 'DEPOSIT', a, user, 10_000_000n));
   await inTransaction(api, () => fund(api, 'DEPOSIT', b, user, 5_000_000n));

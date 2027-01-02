@@ -31,7 +31,7 @@ describeWithDatabase('specification checks', (db) => {
 
   test('B4 check 1: deposit, transfer, withdrawal and reversal', async () => {
     const user = await createUser(api);
-    const [a, b] = [await openAccount(api, user), await openAccount(api, user)];
+    const [a, b] = [await openAccount(api, user), await openAccount(api, await createUser(api))];
     await inTransaction(api, () => fund(api, 'DEPOSIT', a, user, 10_000_000n));
     const moved = await inTransaction(api, () => transfer(api, a, b, user, 1_000_000n));
     await inTransaction(api, () => fund(api, 'WITHDRAWAL', a, user, 1_000_000n));

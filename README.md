@@ -28,7 +28,11 @@ Change `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT` in `.env` if a port is taken.
 nothing on disk.
 
 If your database is older than the API, add the new variables from `.env.example` to `.env`, then run
-`npm run db:apply` once, because `ledgercore_owner` no longer has `CREATEDB`, and `npm run db:migrate`.
+`npm run db:apply` once, because `ledgercore_owner` no longer has `CREATEDB`, and `npm run db:migrate`. Until the newest
+migration is applied, `GET /health/ready` fails. The one for accounts fails if a user already
+has two open accounts in one currency. The error says only that the transaction is aborted. No data changes, but the
+migration is recorded as failed: close the extra account, mark it as rolled back (see [Database schema](#database-schema)), then
+migrate again.
 
 ## API
 
@@ -79,11 +83,32 @@ Too many requests give `429` with `Retry-After`. The limits per minute are const
 - **Logins, registrations, refreshes and a signed-in user's writes** are counted in the API's own memory and in Redis,
   and the higher count decides. Without Redis, each copy of the API keeps the limits alone, so several copies allow
   more in total.
-- **A signed-in user's reads** are counted in Redis only, and are allowed while it is down or slow.
-- **Not counted:** logout, the health checks, a login or registration whose body is malformed, and a refresh whose
-  cookie is missing or unknown.
+- **A signed-in user's reads**, meaning `GET` only, are counted in Redis only, and are allowed while it is down or slow.
+- **Not counted:** logout, the health checks, a login or registration whose body is malformed, a refresh whose
+  cookie is missing or unknown, and a request that gets `401` because it has no valid token.
 
 In production, give Redis enough memory: when it is full, it may drop counters early.
+
+### Accounts
+
+| Endpoint | Who | What it does |
+|---|---|---|
+| `POST /accounts` | Customer | Opens an account in `currency`: `201`. If one is already open in that currency, returns it: `200` |
+| `GET /accounts` | Customer | Lists the caller's accounts with their balances, closed ones too, oldest first |
+| `GET /accounts/:id` | Customer | Returns one of them |
+| `POST /admin/accounts/:id/freeze`, `/unfreeze`, `/close` | Admin | Changes the status. Needs a `reason` |
+
+```sh
+curl http://127.0.0.1:3000/accounts -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"currency":"NGN"}'
+# {"id":"…","accountNumber":"7719203358","status":"ACTIVE","currency":"NGN","minorUnit":2,"balanceMinor":"0"}
+```
+
+- `balanceMinor` is a string in the smallest unit, and `minorUnit` is the number of decimals: `"5000000"` with 2 is
+  50,000.00. Do not parse it as a JavaScript number.
+- Repeating an admin action is safe: it returns `"changed": false`.
+- A frozen account must be unfrozen before it can be closed. Closing needs a zero balance and is permanent.
+- Do not put personal data in a `reason`: the audit log keeps it, as `adminReason`, and cannot be deleted.
 
 ### Admins
 

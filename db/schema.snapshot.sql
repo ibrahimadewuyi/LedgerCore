@@ -1138,6 +1138,13 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: accounts_one_open_per_currency; Type: INDEX; Schema: public; Owner: ledgercore_owner
+--
+
+CREATE UNIQUE INDEX accounts_one_open_per_currency ON public.accounts USING btree (user_id, currency) WHERE (status <> 'CLOSED'::public.account_status);
+
+
+--
 -- Name: accounts_user_id_idx; Type: INDEX; Schema: public; Owner: ledgercore_owner
 --
 

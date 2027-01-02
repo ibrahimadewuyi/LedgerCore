@@ -1,4 +1,4 @@
-// S6 and B8: the mistakes that the compiler and the linter must refuse.
+// S6, B8 and B17: the mistakes that the compiler and the linter must refuse.
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import ts from 'typescript';
@@ -73,6 +73,31 @@ test.each([
 test('B8: the status of an OwnedAccount cannot be read, because it may be out of date', () => {
   const errors = typeErrors(usingProof(`(await access.requireOwned(caller, 'x')).status; void roles; void tx; void debit; void deposit;`));
   expect(errors).toEqual([expect.stringContaining("'status' does not exist")]);
+});
+
+const usingAdminWrites = (steps: string) => `
+  import type { AdminWrites } from './access-control/admin-writes.ts';
+  import type { ActiveAdmin } from './access-control/role-check.ts';
+  import type { Caller } from './auth/access-tokens.ts';
+  import type { Tx } from './database/transaction-runner.ts';
+  declare function read(tx: Tx): Promise<{ status: string }>;
+  declare function deposit(tx: Tx, admin: ActiveAdmin): Promise<{ changed: boolean; result: string }>;
+  export const probe = (writes: AdminWrites, caller: Caller): Promise<string> =>
+    writes.run(caller, { action: 'a', resourceType: 'r', adminReason: 'x' }, { ${steps} });
+  export const unused = [read, deposit];`;
+
+test('B17: a write that passes on the ActiveAdmin it received compiles', () => {
+  const steps = 'lock: (tx) => read(tx), write: (tx, admin, locked) => deposit(tx, admin).then((done) => ({ ...done, result: locked.status }))';
+  expect(typeErrors(usingAdminWrites(steps))).toEqual([]);
+});
+
+test.each([
+  ['write without an ActiveAdmin', 'lock: (tx) => read(tx), write: (tx) => deposit(tx, caller)', /\[marker\]/],
+  ['a lock that expects to receive one', 'lock: (tx: Tx, admin: ActiveAdmin) => deposit(tx, admin), write: (tx, admin) => deposit(tx, admin)', /Target signature provides too few arguments/],
+])('B17: %s does not compile', (_, steps, message) => {
+  const errors = typeErrors(usingAdminWrites(steps));
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toMatch(message);
 });
 
 test('a route\'s mark on a class does not compile', () => {
