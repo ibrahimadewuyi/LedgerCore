@@ -27,7 +27,7 @@ Out of scope: documentation for clients (phase 18), and a list of every error co
 `/docs-yaml` is switched off: nobody needs it.
 
 - **Access:** each route is labelled Public, Customer or Admin from its mark. Customer and Admin routes ask for the access token. The page does not store the token after a reload.
-- **Bodies:** `z.toJSONSchema(schema, { io: 'input' })`, so they show what the caller may send, not what it becomes.
+- **Bodies:** `z.toJSONSchema(schema, { io: 'input' })`, so they show what the caller may send, not what it becomes. Each body has a realistic example, because Swagger would otherwise invent unreadable values from the patterns. The example password is an obvious placeholder.
 - **Replies:** the success statuses with their bodies, including both `200` and `201` for `POST /accounts`, and `503` for `GET /health/ready`. Every other status shares one error body.
 
 ## 4. Data model
@@ -37,7 +37,7 @@ No change.
 ## 5. Classes and interfaces
 
 - `api-docs/api-docs.ts` is the only file that imports `@nestjs/swagger`. It exports `addApiDocs(app)`.
-- It holds one table with an entry per route, such as `'POST /accounts'`: a summary, the body's schema and the replies' schemas. Swagger finds the routes and the path parameters itself.
+- It holds one table with an entry per route, such as `'POST /accounts'`: a summary, the body's schema with an example, and the replies' schemas. Swagger finds the routes and the path parameters itself.
 - `addApiDocs` throws if a route has no entry, or an entry has no route.
 - The schemas for opening an account and for an admin's reason are exported, so that the table can use them. The schemas of replies must match the TypeScript types that the services return, or the code does not compile.
 - `createApp` calls it, and only then loads the file, when `environment` is `development`.
@@ -74,6 +74,7 @@ None.
 | S7 | The body of each route that takes one | Accepts a body that the API accepts, and refuses an unknown property |
 | S8 | A real success reply of each route | Matches its described status and schema, with no extra field |
 | S9 | The document | Valid OpenAPI 3.1 |
+| S10 | The example of each route that takes a body | There is one, and the real API accepts it |
 
 ## 10. Options rejected, and why
 
