@@ -56,7 +56,7 @@ export class AccountsClient {
     return rows;
   }
 
-  private async call(caller: Caller, method: string, path: string, body?: unknown): Promise<Reply> {
+  async call(caller: Caller, method: string, path: string, body?: unknown): Promise<Reply> {
     const token = await this.api.app.get(AccessTokens, { strict: false }).sign(caller);
     return this.api.request(path, { method, body, requestId: randomUUID(), headers: { Authorization: `Bearer ${token}` } });
   }
