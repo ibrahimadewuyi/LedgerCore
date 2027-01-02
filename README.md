@@ -94,8 +94,8 @@ In production, give Redis enough memory: when it is full, it may drop counters e
 With `LEDGERCORE_ENV=development`, and only then, `http://127.0.0.1:3000/docs` lists every route, its body and its
 replies, and can call them. In `ci` and `production` the page does not exist.
 
-1. Call `POST /auth/register`, then `POST /auth/login`, with **Try it out**. Replace the example values, which the page
-   makes up.
+1. Call `POST /auth/register`, then `POST /auth/login`, with **Try it out**. The examples work as they are. Registering
+   the same email a second time gives `409`: log in, or choose another email.
 2. Copy the `accessToken` from the reply, choose **Authorize** and paste it. Do not type `Bearer`.
 3. Call any route marked `Customer`, or `Admin` if the user is one. Reloading the page forgets the token.
 
