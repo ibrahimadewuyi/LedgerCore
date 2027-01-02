@@ -17,7 +17,7 @@ export interface Schema {
 }
 
 interface Content {
-  content?: { 'application/json': { schema: Schema } };
+  content?: { 'application/json': { schema: Schema; example?: object } };
 }
 
 export interface Operation {
@@ -40,6 +40,7 @@ export interface OpenApi {
 }
 
 export const schemaOf = (part: Content | undefined): Schema | undefined => part?.content?.['application/json'].schema;
+export const exampleOf = (part: Content | undefined): object | undefined => part?.content?.['application/json'].example;
 
 /** Each operation under its route as NestJS writes it, such as `GET /accounts/:id`. */
 export const operationsOf = ({ paths }: OpenApi): Map<string, Operation> =>
@@ -97,10 +98,10 @@ export function invalidParts(document: OpenApi): string[] {
       check(`${at} has the unknown type ${schema.type}`, ['integer', 'boolean'].includes(schema.type));
     }
   };
-  const checkContent = (at: string, part: Content): void => {
+  const checkContent = (at: string, part: Content, optional: string[] = []): void => {
     if (!part.content) return;
     keys(at, part.content, ['application/json']);
-    keys(at, part.content['application/json'], ['schema']);
+    keys(at, part.content['application/json'], ['schema'], optional);
     checkSchema(at, part.content['application/json'].schema);
   };
 
@@ -125,7 +126,7 @@ export function invalidParts(document: OpenApi): string[] {
     }
     if (operation.requestBody) {
       keys(`${route} body`, operation.requestBody, ['content'], ['required']);
-      checkContent(`${route} body`, operation.requestBody);
+      checkContent(`${route} body`, operation.requestBody, ['example']);
     }
     check(`${route} has no reply`, Object.keys(operation.responses).length > 0);
     for (const [status, response] of Object.entries(operation.responses)) {

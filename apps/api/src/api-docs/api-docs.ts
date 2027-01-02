@@ -15,7 +15,7 @@ import type { Readiness } from '../health/readiness.service.ts';
 
 interface Entry {
   summary: string;
-  body?: z.ZodType;
+  body?: { schema: z.ZodType; example: object };
   /** The body of each success status, and of a 503 that is not an error body. Null if it has none. */
   replies: Record<number, z.ZodType | null>;
 }
@@ -23,6 +23,12 @@ interface Entry {
 /** Compiles only if the schema describes T exactly. */
 const replyOf = <T>() =>
   <S extends z.ZodType<T>>(schema: S & ([T] extends [z.output<S>] ? unknown : 'this schema has a field or a limit that the type does not have')) => schema;
+
+/** The example is what the page fills in for a caller. */
+const bodyOf = <S extends z.ZodType<object, object>>(schema: S, example: z.input<S>) => ({ schema, example });
+
+// The same in both, so that the page can register and then log in.
+const CREDENTIALS = { email: 'ada@example.com', password: 'replace-this-password' };
 
 const USER = replyOf<Awaited<ReturnType<AuthController['register']>>>()(z.strictObject({ id: z.uuid(), email: z.string() }));
 const TOKEN = replyOf<Awaited<ReturnType<AuthController['login' | 'refresh']>>>()(z.strictObject({ accessToken: z.string() }));
@@ -44,22 +50,36 @@ const READY = replyOf<Readiness>()(z.strictObject({
 const ERROR = z.strictObject({ code: z.string(), message: z.string(), requestId: z.string() });
 
 const ENTRIES: Record<string, Entry> = {
-  'POST /auth/register': { summary: 'Create a customer', body: REGISTRATION, replies: { 201: USER } },
-  'POST /auth/login': { summary: 'Get an access token, and the refresh cookie', body: LOGIN, replies: { 200: TOKEN } },
+  'POST /auth/register': { summary: 'Create a customer', body: bodyOf(REGISTRATION, CREDENTIALS), replies: { 201: USER } },
+  'POST /auth/login': {
+    summary: 'Get an access token, and the refresh cookie', body: bodyOf(LOGIN, CREDENTIALS), replies: { 200: TOKEN },
+  },
   'POST /auth/refresh': { summary: 'Exchange the refresh cookie for a new one and a new access token', replies: { 200: TOKEN } },
   'POST /auth/logout': { summary: 'End the login of the refresh cookie', replies: { 204: null } },
   'GET /health/live': { summary: 'Whether the process responds', replies: { 200: LIVE } },
   'GET /health/ready': { summary: 'Whether the API can serve requests: 200 if so, otherwise 503', replies: { 200: READY, 503: READY } },
   'POST /accounts': {
     summary: 'Open an account: 201 for a new one, 200 for the one already open in this currency',
-    body: OPENING,
+    body: bodyOf(OPENING, { currency: 'NGN' }),
     replies: { 200: ACCOUNT, 201: ACCOUNT },
   },
   'GET /accounts': { summary: 'List your accounts, oldest first', replies: { 200: z.array(ACCOUNT) } },
   'GET /accounts/:id': { summary: 'Get one of your accounts', replies: { 200: ACCOUNT } },
-  'POST /admin/accounts/:id/freeze': { summary: 'Freeze an account', body: STATUS_CHANGE, replies: { 200: CHANGED_ACCOUNT } },
-  'POST /admin/accounts/:id/unfreeze': { summary: 'Unfreeze an account', body: STATUS_CHANGE, replies: { 200: CHANGED_ACCOUNT } },
-  'POST /admin/accounts/:id/close': { summary: 'Close an account for good', body: STATUS_CHANGE, replies: { 200: CHANGED_ACCOUNT } },
+  'POST /admin/accounts/:id/freeze': {
+    summary: 'Freeze an account',
+    body: bodyOf(STATUS_CHANGE, { reason: 'Unusual activity, under review' }),
+    replies: { 200: CHANGED_ACCOUNT },
+  },
+  'POST /admin/accounts/:id/unfreeze': {
+    summary: 'Unfreeze an account',
+    body: bodyOf(STATUS_CHANGE, { reason: 'Review finished, nothing found' }),
+    replies: { 200: CHANGED_ACCOUNT },
+  },
+  'POST /admin/accounts/:id/close': {
+    summary: 'Close an account for good',
+    body: bodyOf(STATUS_CHANGE, { reason: 'Closed at the request of the account owner' }),
+    replies: { 200: CHANGED_ACCOUNT },
+  },
 };
 
 const LABELS: Record<Audience, string> = { PUBLIC: 'Public', CUSTOMER: 'Customer', ADMIN: 'Admin' };
@@ -94,7 +114,7 @@ function describeRoutes(document: OpenAPIObject, marks: RouteAudienceCheck): voi
       summary,
       tags: marked.map((audience) => LABELS[audience]),
       security: marked.includes('PUBLIC') ? [] : [{ bearer: [] }],
-      ...(body && { requestBody: { required: true, content: json(body) } }),
+      ...(body && { requestBody: { required: true, content: json(body.schema, body.example) } }),
       responses: {
         ...Object.fromEntries(Object.entries(replies).map(([status, schema]) =>
           [status, { description: STATUS_CODES[status], ...(schema && { content: json(schema) }) }])),
@@ -104,8 +124,8 @@ function describeRoutes(document: OpenAPIObject, marks: RouteAudienceCheck): voi
   }
 }
 
-function json(schema: z.ZodType) {
+function json(schema: z.ZodType, example?: object) {
   const described = z.toJSONSchema(schema, { io: 'input' }); // what the caller sends, before trimming and lowercasing
   delete described.$schema; // the document's own version already says it
-  return { 'application/json': { schema: described } };
+  return { 'application/json': { schema: described, ...(example && { example }) } };
 }

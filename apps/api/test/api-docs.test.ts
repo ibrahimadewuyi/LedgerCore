@@ -1,4 +1,4 @@
-// S1 to S9: the development page, and that it describes the API as it is.
+// S1 to S10: the development page, and that it describes the API as it is.
 import { randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { createLogger } from '../src/logging/logger.ts';
 import { AccountsClient, REASON } from './support/accounts.ts';
 import { freePort, JWT, NO_REDIS, type Reply, type RunningApi, spawnApi, startApi } from './support/api.ts';
 import { AuthClient, PASSWORD } from './support/auth.ts';
-import { invalidParts, mismatches, type OpenApi, operationsOf, schemaOf } from './support/openapi.ts';
+import { exampleOf, invalidParts, mismatches, type OpenApi, operationsOf, schemaOf } from './support/openapi.ts';
 import { PROBE } from './support/probe.ts';
 
 const NO_DATABASE = 'postgresql://ledgercore_api:unused@127.0.0.1:1/ledgercore';
@@ -206,6 +206,24 @@ describeWithDatabase('the description and the real API', (db) => {
         expect([route, refused, mismatches(schemaOf(body)!, refused)]).not.toEqual([route, refused, []]);
         expect([route, refused, (await send(refused)).status]).toEqual([route, refused, 400]);
       }
+    }
+  });
+
+  test('S10: every described body has an example, and the API accepts it', async () => {
+    const callers = { Customer: await accounts.newCustomer(), Admin: await accounts.newAdmin() };
+    const id = await accounts.newAccount(callers.Customer, 'USD');
+    const withBody = [...operationsOf(document)].filter(([, { requestBody }]) => requestBody);
+    expect(withBody).not.toEqual([]); // S7 has the list
+    // In the order of the page: register comes before login, and freeze before unfreeze and close.
+    for (const [route, { tags: [label], requestBody }] of withBody) {
+      const example = exampleOf(requestBody);
+      expect([route, example]).toEqual([route, expect.any(Object)]);
+      expect([route, mismatches(schemaOf(requestBody)!, example)]).toEqual([route, []]);
+      const [method, path] = route.replace(':id', id).split(' ');
+      const { status, text } = label === 'Public'
+        ? await api.request(path, { method, body: example })
+        : await accounts.call(callers[label as keyof typeof callers], method, path, example);
+      expect([route, text, status < 300]).toEqual([route, text, true]);
     }
   });
 
