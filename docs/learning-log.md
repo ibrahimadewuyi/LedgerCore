@@ -68,3 +68,9 @@ Takeaways from each phase, newest phase last. "Observed" means it was run on Pos
 5. **A shared lock can keep an exclusive one waiting.** Observed: with postings taking `FOR SHARE`, a freeze waited 10 seconds behind 3 busy clients, until they stopped. With `FOR NO KEY UPDATE` it took 46 ms, at about the same throughput.
 6. **Put the order of the steps in one place.** `AdminWrites` locks, checks the admin, writes, then audits. A service supplies two of the steps and cannot move the check or forget the audit row.
 7. **Give a field in a permanent log one meaning.** `reason` was about to hold a refusal code in some rows and an admin's own words in others, so a search for `USER_DISABLED` would have missed some. Audit rows cannot be corrected later.
+
+## Extra: api-docs (2 January 2027)
+
+1. **A route added outside the framework has none of its guards.** Observed: Swagger puts its page straight on Express, so `/docs` answered `200` without a token while `/accounts` gave `401`. The page therefore exists only in development, and that setting is never guessed.
+2. **Share one source where you can; where you need two, compare them using real output.** Request bodies on the page come from the schemas that validate them. Replies are described a second time, so a test compares each description with a real reply.
+3. **A type is only a claim about data from outside the program.** An extra column in a raw SQL query reaches the customer without a compile error, because TypeScript trusts the declared row type. Only the test that looks at the real reply notices it.

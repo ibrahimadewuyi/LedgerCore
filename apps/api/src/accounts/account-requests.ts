@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { ValidationError } from '../errors/api-error.ts';
 
-const OPENING = z.strictObject({ currency: z.string().regex(/^[A-Z]{3}$/) });
+export const OPENING = z.strictObject({ currency: z.string().regex(/^[A-Z]{3}$/) });
 // Counts characters, not UTF-16 units. PostgreSQL cannot store a NUL or half of a surrogate pair in the audit row.
-const STATUS_CHANGE = z.strictObject({ reason: z.string().trim().regex(/^[^\0\p{Surrogate}]{1,200}$/u) });
+export const STATUS_CHANGE = z.strictObject({ reason: z.string().trim().regex(/^[^\0\p{Surrogate}]{1,200}$/u) });
 const ACCOUNT_ID = z.uuid().toLowerCase(); // as PostgreSQL prints it, so the audit rows of one account have one id
 
 export function parseCurrency(body: unknown): string {

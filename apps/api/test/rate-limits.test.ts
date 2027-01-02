@@ -605,26 +605,34 @@ describeWithDatabase('rate limits', (db) => {
   });
 
   test('B14: when memory is full, new subjects get 429, and existing counters stay', async () => {
-    const api = apis.memory;
-    const auth = clientOf(api);
-    const [address, email, early] = [someAddress(), someEmail(), await callerOf(api, randomUUID())];
-    expect((await early('POST')).status).toBe(200);
-    expect((await auth.from(address).login(email)).status).toBe(401);
+    // Its own API: in a shared one, a counter of an earlier test can end and leave a free place.
+    const api = await startApi(db.server.url('ledgercore_api', db.name), ACCESS, NO_REDIS);
+    const now = performance.now();
+    const clock = jest.spyOn(performance, 'now').mockReturnValue(now); // stands still, so no counter ends here either
+    try {
+      const auth = clientOf(api);
+      const [address, email, early] = [someAddress(), someEmail(), await callerOf(api, randomUUID())];
+      expect((await early('POST')).status).toBe(200);
+      expect((await auth.from(address).login(email)).status).toBe(401);
 
-    const limiter = api.app.get(RateLimiter, { strict: false });
-    let added = 0;
-    const fill = async () => {
-      for (; added <= MEMORY_CAPACITY; added++) await limiter.take(LIMITS.otherByUser, `filler-${added}`);
-    };
-    await expect(fill()).rejects.toMatchObject({ status: 429 });
-    expect(added).toBeGreaterThan(MEMORY_CAPACITY - 2_000); // the earlier tests hold the rest
+      const limiter = api.app.get(RateLimiter, { strict: false });
+      let added = 0;
+      const fill = async () => {
+        for (; added <= MEMORY_CAPACITY; added++) await limiter.take(LIMITS.otherByUser, `filler-${added}`);
+      };
+      await expect(fill()).rejects.toMatchObject({ status: 429 });
+      expect(added).toBe(100_000 - 4); // the POST used one counter and the login three
 
-    const late = await callerOf(api, randomUUID());
-    expect(await late('POST')).toMatchObject(LIMITED);
-    expect(await auth.login(someEmail())).toMatchObject(LIMITED);
-    expect((await late('GET')).status).toBe(200);
-    for (let i = 0; i < 29; i++) expect((await early('POST')).status).toBe(200);
-    expect(await early('POST')).toMatchObject(LIMITED);
-    expect((await auth.from(address).login(email)).status).toBe(401);
+      const late = await callerOf(api, randomUUID());
+      expect(await late('POST')).toMatchObject(LIMITED);
+      expect(await auth.login(someEmail())).toMatchObject(LIMITED);
+      expect((await late('GET')).status).toBe(200);
+      for (let i = 0; i < 29; i++) expect((await early('POST')).status).toBe(200);
+      expect(await early('POST')).toMatchObject(LIMITED);
+      expect((await auth.from(address).login(email)).status).toBe(401);
+    } finally {
+      clock.mockRestore();
+      await api.close();
+    }
   });
 });

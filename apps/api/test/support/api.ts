@@ -8,6 +8,7 @@ import { cleanEnv, ROOT } from '../../../../db/test/support/server.ts';
 import { AccessControlModule } from '../../src/access-control/access-control.module.ts';
 import { AppModule } from '../../src/app.module.ts';
 import { AuditModule } from '../../src/audit/audit.module.ts';
+import type { Config } from '../../src/config.ts';
 import { createApp } from '../../src/create-app.ts';
 import { DatabaseModule } from '../../src/database/database.module.ts';
 import { createLogger } from '../../src/logging/logger.ts';
@@ -100,10 +101,11 @@ export async function startApi(
   extra: Pick<ModuleMetadata, 'controllers' | 'providers'> = {},
   redisUrl = NO_REDIS,
   trustedProxies = [LOCAL],
+  environment: Config['environment'] = 'ci',
 ): Promise<RunningApi> {
   const output: string[] = [];
   const logger = createLogger({ write: (line) => void output.push(line) });
-  const config = { environment: 'ci' as const, host: '127.0.0.1', port: 0, databaseUrl, redisUrl, trustedProxies, jwt: JWT };
+  const config = { environment, host: '127.0.0.1', port: 0, databaseUrl, redisUrl, trustedProxies, jwt: JWT };
   class TestModule {}
   const app = await createApp(
     { module: TestModule, imports: [AppModule.register(config, logger), DatabaseModule, AuditModule, AccessControlModule], ...extra },
@@ -125,8 +127,8 @@ export async function startApi(
  * Its output comes through a pipe, so a line can arrive after the HTTP reply that followed it, and even after
  * the process has exited. Wait for a line with `logged`; claim that something is absent only after `ended`.
  */
-export function spawnApi(variables: Record<string, string | undefined>) {
-  const child = spawn(process.execPath, [join(ROOT, 'apps/api/dist/apps/api/src/main.js')], {
+export function spawnApi(variables: Record<string, string | undefined>, root = ROOT) {
+  const child = spawn(process.execPath, [join(root, 'apps/api/dist/apps/api/src/main.js')], {
     env: { ...cleanEnv(), ...JWT_VARIABLES, TRUSTED_PROXIES: LOCAL, ...variables },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
