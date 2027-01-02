@@ -89,6 +89,19 @@ Too many requests give `429` with `Retry-After`. The limits per minute are const
 
 In production, give Redis enough memory: when it is full, it may drop counters early.
 
+### API docs in development
+
+With `LEDGERCORE_ENV=development`, and only then, `http://127.0.0.1:3000/docs` lists every route, its body and its
+replies, and can call them. In `ci` and `production` the page does not exist.
+
+1. Call `POST /auth/register`, then `POST /auth/login`, with **Try it out**. Replace the example values, which the page
+   makes up.
+2. Copy the `accessToken` from the reply, choose **Authorize** and paste it. Do not type `Bearer`.
+3. Call any route marked `Customer`, or `Admin` if the user is one. Reloading the page forgets the token.
+
+`/docs-json` is the same as an OpenAPI 3.1 document. A new route needs an entry in `apps/api/src/api-docs/api-docs.ts`;
+without one, the API does not start in development and a test fails.
+
 ### Accounts
 
 | Endpoint | Who | What it does |
