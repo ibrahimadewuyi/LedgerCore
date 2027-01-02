@@ -20,9 +20,11 @@ interface Entry {
   replies: Record<number, z.ZodType | null>;
 }
 
-/** Compiles only if the schema describes T exactly. */
+/** Compiles only if the schema describes T exactly. Comparing the keys finds an extra field that is optional. */
 const replyOf = <T>() =>
-  <S extends z.ZodType<T>>(schema: S & ([T] extends [z.output<S>] ? unknown : 'this schema has a field or a limit that the type does not have')) => schema;
+  <S extends z.ZodType<T>>(
+    schema: S & ([T, keyof z.output<S>] extends [z.output<S>, keyof T] ? unknown : 'this schema has a field or a limit that the type does not have'),
+  ) => schema;
 
 /** The example is what the page fills in for a caller. */
 const bodyOf = <S extends z.ZodType<object, object>>(schema: S, example: z.input<S>) => ({ schema, example });

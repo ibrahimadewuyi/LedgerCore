@@ -1,6 +1,6 @@
 // S1 to S10: the development page, and that it describes the API as it is.
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describeWithDatabase } from '../../../db/test/support/database.ts';
@@ -40,6 +40,14 @@ describe('the page', () => {
     expect(files).toEqual(expect.arrayContaining(['/docs/swagger-ui-bundle.js', '/docs/swagger-ui-init.js', '/docs/swagger-ui.css']));
     for (const path of ['/docs', '/docs-json', ...files]) expect([path, await statusOf(api.url + path)]).toEqual([path, 200]);
     expect(await statusOf(`${api.url}/docs-yaml`)).toBe(404);
+  });
+
+  test('S1: the page does not keep the token after a reload', async () => {
+    const script = await (await fetch(`${api.url}/docs/swagger-ui-init.js`)).text();
+    const [, json] = /let options = (\{.*?\n\});/s.exec(script)!;
+    const options = JSON.parse(json) as { swaggerDoc: OpenApi; customOptions: { persistAuthorization?: boolean } };
+    expect(options.swaggerDoc).toEqual(document); // so these really are the page's options
+    expect(options.customOptions.persistAuthorization ?? false).toBe(false);
   });
 
   test.each(['ci', 'production'] as const)('S2: in %s nothing of it is there', async (environment) => {
@@ -114,6 +122,16 @@ describe('the package', () => {
     expect(containing(/@nestjs\/swagger/)).toEqual(['api-docs/api-docs.ts']);
     expect(containing(/['"`][^'"`]*\/api-docs(\.ts|\.js)?['"`]/)).toEqual(['create-app.ts']);
     expect(containing(/(from|import)\s*['"`][^'"`]*\/api-docs(\.ts|\.js)?['"`]/)).toEqual([]);
+  });
+
+  test('S3: Swagger is only a development package, and its usage reports are off', () => {
+    const files = ['package.json', ...readdirSync(join(ROOT, 'apps')).map((app) => `apps/${app}/package.json`)]
+      .filter((file) => existsSync(join(ROOT, file)));
+    const packages = files.map((file) => [file, JSON.parse(readFileSync(join(ROOT, file), 'utf8')) as Record<string, object>] as const);
+    const listed = packages.flatMap(([file, content]) =>
+      Object.keys(content).filter((key) => '@nestjs/swagger' in Object(content[key])).map((key) => `${file} ${key}`));
+    expect(listed).toEqual(['apps/api/package.json devDependencies']);
+    expect(packages[0][1].scarfSettings).toEqual({ enabled: false });
   });
 
   describe('S4: the compiled API where Swagger is not installed', () => {
