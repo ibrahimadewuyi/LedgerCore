@@ -4,6 +4,8 @@ import { DiscoveryService, MetadataScanner } from '@nestjs/core';
 import { type Audience, audiencesOf } from './route-audience.ts';
 
 export interface MarkedRoute {
+  /** For example `POST /auth/login`. */
+  route: string;
   /** For example `POST /auth/login (AuthController.login)`. */
   name: string;
   audiences: Audience[];
@@ -32,10 +34,8 @@ export class RouteAudienceCheck implements OnApplicationBootstrap {
         .map(({ method, handler }) => {
           const verb = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number];
           const path = [prefix, Reflect.getMetadata(PATH_METADATA, handler) as string | string[]].map(String).join('/');
-          return {
-            name: `${verb} /${path.split('/').filter(Boolean).join('/')} (${controller.name}.${method})`,
-            audiences: audiencesOf(handler),
-          };
+          const route = `${verb} /${path.split('/').filter(Boolean).join('/')}`;
+          return { route, name: `${route} (${controller.name}.${method})`, audiences: audiencesOf(handler) };
         });
     });
   }

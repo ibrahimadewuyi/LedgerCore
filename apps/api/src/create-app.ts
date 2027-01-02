@@ -6,11 +6,16 @@ import { requestContext } from './request-context.ts';
 
 /** Shared by main.ts and the tests, which add their own controllers to the root module. */
 export async function createApp(
-  rootModule: Parameters<typeof NestFactory.create>[0], { trustedProxies }: Pick<Config, 'trustedProxies'>, logger: Logger,
+  rootModule: Parameters<typeof NestFactory.create>[0], config: Pick<Config, 'environment' | 'trustedProxies'>, logger: Logger,
 ): Promise<NestExpressApplication> {
   // Without abortOnError: false, NestJS would end the process itself, before the reason is logged.
   const app = await NestFactory.create<NestExpressApplication>(rootModule, { logger: new NestLogger(logger), abortOnError: false });
-  app.set('trust proxy', trustedProxies); // an empty list trusts nobody
+  app.set('trust proxy', config.trustedProxies); // an empty list trusts nobody
   app.use(requestContext(logger));
+  if (config.environment === 'development') {
+    // Not a static import: production does not install Swagger.
+    const { addApiDocs } = await import('./api-docs/api-docs.ts');
+    addApiDocs(app);
+  }
   return app;
 }
